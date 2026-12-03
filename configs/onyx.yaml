@@ -29,21 +29,27 @@ memory:
   obsidian_vault_path: "data/obsidian_vault"
 
 models:
-  default_backend: "auto" # auto | ollama | llamacpp | transformers | mock
+  default_backend: "auto" # auto | lmstudio | ollama | llamacpp | transformers | mock
   fallback_order:
+    - "lmstudio"
     - "ollama"
     - "llamacpp"
     - "transformers"
     - "mock"
+  lmstudio:
+    base_url: "http://localhost:1234/v1"
+    default_model: "default"
   ollama:
     base_url: "http://localhost:11434"
-    default_model: "llama3.2:latest"
+    default_model: "dolphin-llama3:latest"
     timeout_seconds: 120
   transformers:
     device: "auto" # auto | mps | cuda | cpu
     quantization: "4bit"
-  context_window: 8192
-  temperature: 0.7
+  context_window: 8000
+  temperature: 0.0
+  top_p: 0.1
+  repeat_penalty: 1.05
 
 agents:
   supervisor:
@@ -80,3 +86,19 @@ sync:
     - "skills"
     - "identity"
     - "long_term_knowledge"
+
+channels:
+  discord:
+    enabled: false
+    bot_token: ""
+    webhook_url: ""
+    command_prefix: "!onyx"
+    allowed_channel_ids: []
+    allowed_user_ids: []
+  telegram:
+    enabled: false
+    bot_token: ""
+    allowed_chat_ids: []
+  webhook:
+    enabled: true
+    outbound_url: ""

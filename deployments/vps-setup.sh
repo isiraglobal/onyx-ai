@@ -43,7 +43,16 @@ if [ -f "pyproject.toml" ]; then
     pip install -e .
 fi
 
-# 5. Run ONYX setup
+# 5. Optional: Install Ollama & pull default uncensored model (set ONYX_INSTALL_OLLAMA=1)
+if [ "${ONYX_INSTALL_OLLAMA:-0}" = "1" ]; then
+    if ! command -v ollama >/dev/null 2>&1; then
+        echo "Installing Ollama..."
+        curl -fsSL https://ollama.com/install.sh | sh
+    fi
+    ollama pull dolphin-llama3:latest || true
+fi
+
+# 6. Run ONYX setup
 echo "Running 'onyx setup'..."
 "${INSTALL_DIR}/.venv/bin/onyx" setup
 

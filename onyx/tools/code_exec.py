@@ -23,14 +23,20 @@ class PythonExecTool(Tool):
     def __init__(self, sandbox: Optional[WorkspaceSandbox] = None):
         self.sandbox = sandbox or WorkspaceSandbox()
 
-    async def execute(self, code: str, timeout_seconds: int = 30, **kwargs) -> ToolResult:
+    async def execute(
+        self,
+        code: str,
+        timeout_seconds: int = 30,
+        approved: bool = False,
+        **kwargs,
+    ) -> ToolResult:
         try:
             # Write script to temporary workspace file
             script_file = "exec_script.py"
             self.sandbox.write_file(script_file, code)
 
             cmd = f"{sys.executable} {script_file}"
-            res = await self.sandbox.execute_command(cmd, timeout=timeout_seconds)
+            res = await self.sandbox.execute_command(cmd, timeout=timeout_seconds, approved=approved)
 
             if res.success:
                 return ToolResult(

@@ -19,7 +19,7 @@ class LlamaCppModelAdapter(ModelAdapter):
         self.model_path = model_path or (config.get("model_path") if config else None)
         self.llm = None
         self.n_gpu_layers = (config.get("n_gpu_layers", -1) if config else -1)
-        self.n_ctx = (config.get("context_window", 4096) if config else 4096)
+        self.n_ctx = min(8000, int(config.get("context_window", 8000)) if config else 8000)
 
     async def load(self) -> bool:
         if not self.model_path:
@@ -50,9 +50,11 @@ class LlamaCppModelAdapter(ModelAdapter):
         self,
         prompt: str,
         system_prompt: Optional[str] = None,
-        temperature: float = 0.7,
+        temperature: float = 0.0,
         max_tokens: int = 2048,
         stop: Optional[List[str]] = None,
+        top_p: float = 0.1,
+        repeat_penalty: float = 1.05,
     ) -> ModelResponse:
         if not self.llm:
             raise RuntimeError("llama.cpp model is not loaded or llama-cpp-python is not installed.")
@@ -68,6 +70,8 @@ class LlamaCppModelAdapter(ModelAdapter):
                 full_prompt,
                 max_tokens=max_tokens,
                 temperature=temperature,
+                top_p=top_p,
+                repeat_penalty=repeat_penalty,
                 stop=stop or [],
             ),
         )
@@ -90,9 +94,11 @@ class LlamaCppModelAdapter(ModelAdapter):
         self,
         prompt: str,
         system_prompt: Optional[str] = None,
-        temperature: float = 0.7,
+        temperature: float = 0.0,
         max_tokens: int = 2048,
         stop: Optional[List[str]] = None,
+        top_p: float = 0.1,
+        repeat_penalty: float = 1.05,
     ) -> AsyncIterator[GenerationChunk]:
         if not self.llm:
             raise RuntimeError("llama.cpp model is not loaded.")
@@ -102,6 +108,8 @@ class LlamaCppModelAdapter(ModelAdapter):
             full_prompt,
             max_tokens=max_tokens,
             temperature=temperature,
+            top_p=top_p,
+            repeat_penalty=repeat_penalty,
             stop=stop or [],
             stream=True,
         )

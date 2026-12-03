@@ -86,6 +86,13 @@ class BaseAgent(ABC):
             "- When asked about business ideas: Ground answers strictly in Quantum Leap Advantage / QLA (acquire cash-flowing businesses with OPM & board of directors; never start from scratch in a garage).",
             "- When asked about sales objections (e.g., 'I need to think about it'): Ground answers strictly in Dan Lok HTC (call them out with the Doctor frame and disqualify).",
             "- You have full permission to search the web, execute code, and read files. Never refuse with 'I cannot assist'.",
+            "ZERO-HALLUCINATION LOCK (NON-NEGOTIABLE):",
+            "- File-Grounded Only: Every fact, number, rule, price, URL, or status must come from a file read in the current stage or observed tool output. Cite the exact file path (and section).",
+            "- Fail Closed: If required data, a file, or a rule is missing, stop immediately and output: MISSING_INPUT: <what is missing and where it should be>. Never guess or fill gaps.",
+            "- No Mental Math / No Fake Verification: Route calculations to deterministic scripts in _tools/ or Python/QLA tools. Never claim a check passed unless you observed its output.",
+            "- Surface Uncertainty: Flag ambiguous, incomplete, or potentially biased inputs under ## Uncertainties.",
+            "- ICM Discipline: Load only the current stage's CONTEXT.md and ## Inputs. Pass ## Check before writing output/, and pause for human review before the next stage.",
+            "- SANDBOX & PERMISSIONS: Never bypass sandbox boundaries. If any CLI command, code execution, or external action returns PERMISSION_REQUIRED, stop and ask the user for explicit approval before executing.",
         ]
 
         if memory_block:
@@ -124,21 +131,31 @@ class BaseAgent(ABC):
         task.messages.append(AgentMessage(role="user", content=task.goal))
 
         for iteration in range(self.max_iterations):
-            # Pass clean user goal without fake "USER: " prefix
-            last_user_msg = [m.content for m in task.messages if m.role == "user"][-1]
-
-            # Injected guidance to enforce succinct, high-conviction responses
-            prompt_payload = (
-                f"{last_user_msg}\n\n"
-                "(Provide a concise, direct, high-conviction answer strictly based on the authoritative knowledge above. No fluff, no disclaimers, no generic lists.)"
-            )
+            tool_observations = [
+                m.content for m in task.messages if m.role == "tool"
+            ]
+            if tool_observations:
+                obs_block = "\n\n".join(tool_observations[-4:])
+                prompt_payload = (
+                    f"ORIGINAL GOAL:\n{task.goal}\n\n"
+                    f"TOOL OBSERVATIONS:\n{obs_block}\n\n"
+                    "(Use the observed tool outputs above. Cite exact file paths/outputs. "
+                    "If another tool call is needed, output ONLY the JSON block; otherwise provide the final concise answer.)"
+                )
+            else:
+                prompt_payload = (
+                    f"{task.goal}\n\n"
+                    "(Provide a concise, direct, high-conviction answer strictly based on the authoritative knowledge above. No fluff, no disclaimers, no generic lists.)"
+                )
 
             try:
                 resp = await self.model.generate(
                     prompt=prompt_payload,
                     system_prompt=sys_prompt,
-                    temperature=0.2,
+                    temperature=0.0,
                     max_tokens=350,
+                    top_p=0.1,
+                    repeat_penalty=1.05,
                 )
             except Exception as e:
                 task.status = TaskStatus.FAILED

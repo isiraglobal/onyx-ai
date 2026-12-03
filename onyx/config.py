@@ -45,14 +45,18 @@ class MemoryConfig:
 @dataclass
 class ModelConfig:
     default_backend: str = "auto"
-    fallback_order: List[str] = field(default_factory=lambda: ["ollama", "llamacpp", "transformers", "mock"])
+    fallback_order: List[str] = field(default_factory=lambda: ["lmstudio", "ollama", "llamacpp", "transformers", "mock"])
+    lmstudio_base_url: str = "http://localhost:1234/v1"
+    lmstudio_default_model: str = "default"
     ollama_base_url: str = "http://localhost:11434"
-    ollama_default_model: str = "llama3.2:latest"
+    ollama_default_model: str = "dolphin-llama3:latest"
     llamacpp_model_path: Optional[str] = None
     transformers_device: str = "auto"
     transformers_quantization: str = "4bit"
-    context_window: int = 8192
-    temperature: float = 0.7
+    context_window: int = 8000
+    temperature: float = 0.0
+    top_p: float = 0.1
+    repeat_penalty: float = 1.05
 
 
 @dataclass
@@ -82,6 +86,21 @@ class SyncConfig:
 
 
 @dataclass
+class ChannelsConfig:
+    discord_enabled: bool = False
+    discord_bot_token: Optional[str] = None
+    discord_webhook_url: Optional[str] = None
+    discord_command_prefix: str = "!onyx"
+    discord_allowed_channel_ids: List[str] = field(default_factory=list)
+    discord_allowed_user_ids: List[str] = field(default_factory=list)
+    telegram_enabled: bool = False
+    telegram_bot_token: Optional[str] = None
+    telegram_allowed_chat_ids: List[str] = field(default_factory=list)
+    webhook_enabled: bool = True
+    outbound_webhook_url: Optional[str] = None
+
+
+@dataclass
 class OnyxConfig:
     project_root: Path
     identity: IdentityConfig = field(default_factory=IdentityConfig)
@@ -91,6 +110,7 @@ class OnyxConfig:
     execution: ExecutionConfig = field(default_factory=ExecutionConfig)
     learning: LearningConfig = field(default_factory=LearningConfig)
     sync: SyncConfig = field(default_factory=SyncConfig)
+    channels: ChannelsConfig = field(default_factory=ChannelsConfig)
 
     def ensure_directories(self) -> None:
         """Create required directories for data, workspaces, and models."""
@@ -155,18 +175,23 @@ def load_config(config_path: Optional[str] = None) -> OnyxConfig:
     )
 
     mod_data = yaml_data.get("models", {})
+    lms_data = mod_data.get("lmstudio", {})
     ollama_data = mod_data.get("ollama", {})
     tf_data = mod_data.get("transformers", {})
     models = ModelConfig(
         default_backend=os.getenv("ONYX_DEFAULT_MODEL_BACKEND", mod_data.get("default_backend", "auto")),
-        fallback_order=mod_data.get("fallback_order", ["ollama", "llamacpp", "transformers", "mock"]),
+        fallback_order=mod_data.get("fallback_order", ["lmstudio", "ollama", "llamacpp", "transformers", "mock"]),
+        lmstudio_base_url=os.getenv("ONYX_LMSTUDIO_BASE_URL", lms_data.get("base_url", "http://localhost:1234/v1")),
+        lmstudio_default_model=os.getenv("ONYX_LMSTUDIO_MODEL", lms_data.get("default_model", "default")),
         ollama_base_url=os.getenv("ONYX_OLLAMA_BASE_URL", ollama_data.get("base_url", "http://localhost:11434")),
-        ollama_default_model=ollama_data.get("default_model", "llama3.2:latest"),
+        ollama_default_model=ollama_data.get("default_model", "dolphin-llama3:latest"),
         llamacpp_model_path=os.getenv("ONYX_LLAMACPP_MODEL_PATH", mod_data.get("llamacpp", {}).get("model_path")),
         transformers_device=tf_data.get("device", "auto"),
         transformers_quantization=tf_data.get("quantization", "4bit"),
-        context_window=int(mod_data.get("context_window", 8192)),
-        temperature=float(mod_data.get("temperature", 0.7)),
+        context_window=min(8000, int(mod_data.get("context_window", 8000))),
+        temperature=min(0.1, max(0.0, float(mod_data.get("temperature", 0.0)))),
+        top_p=min(0.1, max(0.0, float(mod_data.get("top_p", 0.1)))),
+        repeat_penalty=float(mod_data.get("repeat_penalty", 1.05)),
     )
 
     exec_data = yaml_data.get("execution", {})
@@ -193,6 +218,29 @@ def load_config(config_path: Optional[str] = None) -> OnyxConfig:
         allowed_categories=syn_data.get("allowed_categories", ["skills", "identity", "long_term_knowledge"]),
     )
 
+    ch_data = yaml_data.get("channels", {})
+    dc_data = ch_data.get("discord", {})
+    tg_data = ch_data.get("telegram", {})
+    wh_data = ch_data.get("webhook", {})
+    dc_token = os.getenv("ONYX_DISCORD_BOT_TOKEN") or dc_data.get("bot_token") or None
+    dc_webhook = os.getenv("ONYX_DISCORD_WEBHOOK_URL") or dc_data.get("webhook_url") or None
+    tg_token = os.getenv("ONYX_TELEGRAM_BOT_TOKEN") or tg_data.get("bot_token") or None
+    out_webhook = os.getenv("ONYX_OUTBOUND_WEBHOOK_URL") or wh_data.get("outbound_url") or None
+
+    channels = ChannelsConfig(
+        discord_enabled=bool(dc_data.get("enabled", False) or dc_token),
+        discord_bot_token=dc_token,
+        discord_webhook_url=dc_webhook,
+        discord_command_prefix=dc_data.get("command_prefix", "!onyx"),
+        discord_allowed_channel_ids=[str(x) for x in dc_data.get("allowed_channel_ids", [])],
+        discord_allowed_user_ids=[str(x) for x in dc_data.get("allowed_user_ids", [])],
+        telegram_enabled=bool(tg_data.get("enabled", False) or tg_token),
+        telegram_bot_token=tg_token,
+        telegram_allowed_chat_ids=[str(x) for x in tg_data.get("allowed_chat_ids", [])],
+        webhook_enabled=bool(wh_data.get("enabled", True)),
+        outbound_webhook_url=out_webhook,
+    )
+
     config = OnyxConfig(
         project_root=root,
         identity=identity,
@@ -202,6 +250,7 @@ def load_config(config_path: Optional[str] = None) -> OnyxConfig:
         execution=execution,
         learning=learning,
         sync=sync,
+        channels=channels,
     )
     config.ensure_directories()
     return config

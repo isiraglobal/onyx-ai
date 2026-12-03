@@ -29,8 +29,14 @@ class TerminalTool(Tool):
     def __init__(self, sandbox: Optional[WorkspaceSandbox] = None):
         self.sandbox = sandbox or WorkspaceSandbox()
 
-    async def execute(self, command: str, timeout_seconds: int = 60, **kwargs) -> ToolResult:
-        res = await self.sandbox.execute_command(command, timeout=timeout_seconds)
+    async def execute(
+        self,
+        command: str,
+        timeout_seconds: int = 60,
+        approved: bool = False,
+        **kwargs,
+    ) -> ToolResult:
+        res = await self.sandbox.execute_command(command, timeout=timeout_seconds, approved=approved)
         if res.success:
             return ToolResult(
                 success=True,

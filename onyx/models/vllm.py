@@ -46,9 +46,11 @@ class VLLMModelAdapter(ModelAdapter):
         self,
         prompt: str,
         system_prompt: Optional[str] = None,
-        temperature: float = 0.7,
+        temperature: float = 0.0,
         max_tokens: int = 2048,
         stop: Optional[List[str]] = None,
+        top_p: float = 0.1,
+        repeat_penalty: float = 1.05,
     ) -> ModelResponse:
         start = time.perf_counter()
         messages = []
@@ -60,6 +62,8 @@ class VLLMModelAdapter(ModelAdapter):
             "model": self.model_name,
             "messages": messages,
             "temperature": temperature,
+            "top_p": top_p,
+            "repetition_penalty": repeat_penalty,
             "max_tokens": max_tokens,
             "stop": stop,
             "stream": False,
@@ -92,9 +96,11 @@ class VLLMModelAdapter(ModelAdapter):
         self,
         prompt: str,
         system_prompt: Optional[str] = None,
-        temperature: float = 0.7,
+        temperature: float = 0.0,
         max_tokens: int = 2048,
         stop: Optional[List[str]] = None,
+        top_p: float = 0.1,
+        repeat_penalty: float = 1.05,
     ) -> AsyncIterator[GenerationChunk]:
         messages = []
         if system_prompt:
@@ -105,6 +111,8 @@ class VLLMModelAdapter(ModelAdapter):
             "model": self.model_name,
             "messages": messages,
             "temperature": temperature,
+            "top_p": top_p,
+            "repetition_penalty": repeat_penalty,
             "max_tokens": max_tokens,
             "stop": stop,
             "stream": True,
@@ -159,7 +167,7 @@ class VLLMModelAdapter(ModelAdapter):
         return ModelCapabilities(
             streaming=True,
             embeddings=True,
-            context_window=32768,
+            context_window=min(8000, int(self.config.get("context_window", 8000))),
             supports_system_prompt=True,
             quantization_supported=True,
             multimodal=False,

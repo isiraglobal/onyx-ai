@@ -56,7 +56,12 @@ class WorkspaceSandbox:
 
         return resolved
 
-    async def execute_command(self, cmd: str, timeout: Optional[int] = None) -> ExecutionResult:
+    async def execute_command(
+        self,
+        cmd: str,
+        timeout: Optional[int] = None,
+        approved: bool = False,
+    ) -> ExecutionResult:
         """Execute a shell command inside the workspace directory."""
         action = self.permissions.evaluate_command(cmd)
         if action == PermissionAction.DENY:
@@ -65,6 +70,14 @@ class WorkspaceSandbox:
                 exit_code=126,
                 stdout="",
                 stderr="Permission Denied: Command violates safety policy.",
+                duration_seconds=0.0,
+            )
+        if action == PermissionAction.ASK and not approved:
+            return ExecutionResult(
+                command=cmd,
+                exit_code=125,
+                stdout="",
+                stderr=f"PERMISSION_REQUIRED: Command '{cmd}' requires explicit human approval before execution.",
                 duration_seconds=0.0,
             )
 

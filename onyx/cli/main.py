@@ -266,6 +266,51 @@ def benchmark():
     console.print(table)
 
 
+@cli.group()
+def icm():
+    """Run ICM walk-test status and single-stage deterministic execution."""
+    pass
+
+
+@icm.command("status")
+def icm_status():
+    """Audit stages/*/output/ and print the walk-test status table."""
+    core = OnyxCore()
+    console.print(core.icm_status())
+
+
+@icm.command("run")
+@click.argument("stage_name")
+@click.option("--instruction", default="", help="Optional stage instruction")
+@click.option("--write", is_flag=True, help="Write output artifact if ## Check passes")
+def icm_run(stage_name, instruction, write):
+    """Execute a single ICM stage with <= 8,000 token cap and hard-gate check."""
+    core = OnyxCore()
+    asyncio.run(core.initialize())
+    res = asyncio.run(core.run_icm_stage(stage_name=stage_name, instruction=instruction, auto_write=write))
+    console.print(f"[bold]Stage:[/bold] {res.stage_name} | [bold]Status:[/bold] {res.status} | [bold]Tokens:[/bold] {res.estimated_tokens}")
+    if res.reasons:
+        console.print(f"[yellow]Gate Reasons:[/yellow] {'; '.join(res.reasons)}")
+    if res.output_path:
+        console.print(f"[green]Written:[/green] {res.output_path}")
+    console.print(res.content)
+
+
+@cli.group()
+def channels():
+    """Inspect VPS communication channels (Discord, Telegram, Webhooks)."""
+    pass
+
+
+@channels.command("status")
+def channels_status():
+    """Show configured VPS channel listeners and webhooks."""
+    from onyx.channels.gateway import ChannelManager
+    core = OnyxCore()
+    mgr = ChannelManager(config=core.config.channels, handler=core.process_message)
+    console.print_json(data=mgr.status())
+
+
 def main():
     cli()
 

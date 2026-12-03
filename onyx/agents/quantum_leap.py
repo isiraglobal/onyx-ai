@@ -193,8 +193,10 @@ class QuantumLeapAgent(BaseAgent):
                 resp = await self.model.generate(
                     prompt=prompt_payload,
                     system_prompt=sys_prompt,
-                    temperature=0.3,
+                    temperature=0.0,
                     max_tokens=650,
+                    top_p=0.1,
+                    repeat_penalty=1.05,
                 )
             except Exception as e:
                 task.status = TaskStatus.FAILED

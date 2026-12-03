@@ -26,9 +26,11 @@ class MockModelAdapter(ModelAdapter):
         self,
         prompt: str,
         system_prompt: Optional[str] = None,
-        temperature: float = 0.7,
+        temperature: float = 0.0,
         max_tokens: int = 2048,
         stop: Optional[List[str]] = None,
+        top_p: float = 0.1,
+        repeat_penalty: float = 1.05,
     ) -> ModelResponse:
         start = time.perf_counter()
         selected_text = self.default_response
@@ -58,11 +60,16 @@ class MockModelAdapter(ModelAdapter):
         self,
         prompt: str,
         system_prompt: Optional[str] = None,
-        temperature: float = 0.7,
+        temperature: float = 0.0,
         max_tokens: int = 2048,
         stop: Optional[List[str]] = None,
+        top_p: float = 0.1,
+        repeat_penalty: float = 1.05,
     ) -> AsyncIterator[GenerationChunk]:
-        resp = await self.generate(prompt, system_prompt, temperature, max_tokens, stop)
+        resp = await self.generate(
+            prompt, system_prompt, temperature, max_tokens, stop,
+            top_p=top_p, repeat_penalty=repeat_penalty,
+        )
         words = resp.content.split(" ")
         for i, word in enumerate(words):
             chunk = word + (" " if i < len(words) - 1 else "")
@@ -92,7 +99,7 @@ class MockModelAdapter(ModelAdapter):
         return ModelCapabilities(
             streaming=True,
             embeddings=True,
-            context_window=8192,
+            context_window=8000,
             supports_system_prompt=True,
             quantization_supported=False,
             multimodal=False,

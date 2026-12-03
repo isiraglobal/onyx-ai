@@ -38,8 +38,10 @@ class ResearchAgent(BaseAgent):
             resp = await self.model.generate(
                 prompt=prompt,
                 system_prompt=self.format_system_prompt(task),
-                temperature=0.2,
+                temperature=0.0,
                 max_tokens=400,
+                top_p=0.1,
+                repeat_penalty=1.05,
             )
             task.result = resp.content.strip()
             task.messages.append(AgentMessage(role="assistant", content=task.result))

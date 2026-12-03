@@ -9,7 +9,7 @@ from typing import AsyncIterator, Dict, List, Optional, Any
 class ModelCapabilities:
     streaming: bool = True
     embeddings: bool = False
-    context_window: int = 8192
+    context_window: int = 8000
     supports_system_prompt: bool = True
     quantization_supported: bool = True
     multimodal: bool = False
@@ -52,9 +52,11 @@ class ModelAdapter(ABC):
         self,
         prompt: str,
         system_prompt: Optional[str] = None,
-        temperature: float = 0.7,
+        temperature: float = 0.0,
         max_tokens: int = 2048,
         stop: Optional[List[str]] = None,
+        top_p: float = 0.1,
+        repeat_penalty: float = 1.05,
     ) -> ModelResponse:
         """Generate a complete text response."""
         pass
@@ -64,9 +66,11 @@ class ModelAdapter(ABC):
         self,
         prompt: str,
         system_prompt: Optional[str] = None,
-        temperature: float = 0.7,
+        temperature: float = 0.0,
         max_tokens: int = 2048,
         stop: Optional[List[str]] = None,
+        top_p: float = 0.1,
+        repeat_penalty: float = 1.05,
     ) -> AsyncIterator[GenerationChunk]:
         """Stream response tokens asynchronously."""
         pass

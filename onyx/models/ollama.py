@@ -57,17 +57,23 @@ class OllamaModelAdapter(ModelAdapter):
         self,
         prompt: str,
         system_prompt: Optional[str] = None,
-        temperature: float = 0.7,
+        temperature: float = 0.0,
         max_tokens: int = 2048,
         stop: Optional[List[str]] = None,
+        top_p: float = 0.1,
+        repeat_penalty: float = 1.05,
     ) -> ModelResponse:
         start = time.perf_counter()
+        ctx_limit = min(8000, int(self.config.get("context_window", 8000)))
         payload: Dict[str, Any] = {
             "model": self.model_name,
             "prompt": prompt,
             "stream": False,
             "options": {
                 "temperature": temperature,
+                "top_p": top_p,
+                "repeat_penalty": repeat_penalty,
+                "num_ctx": ctx_limit,
                 "num_predict": max_tokens,
             },
         }
@@ -100,16 +106,22 @@ class OllamaModelAdapter(ModelAdapter):
         self,
         prompt: str,
         system_prompt: Optional[str] = None,
-        temperature: float = 0.7,
+        temperature: float = 0.0,
         max_tokens: int = 2048,
         stop: Optional[List[str]] = None,
+        top_p: float = 0.1,
+        repeat_penalty: float = 1.05,
     ) -> AsyncIterator[GenerationChunk]:
+        ctx_limit = min(8000, int(self.config.get("context_window", 8000)))
         payload: Dict[str, Any] = {
             "model": self.model_name,
             "prompt": prompt,
             "stream": True,
             "options": {
                 "temperature": temperature,
+                "top_p": top_p,
+                "repeat_penalty": repeat_penalty,
+                "num_ctx": ctx_limit,
                 "num_predict": max_tokens,
             },
         }
@@ -168,7 +180,7 @@ class OllamaModelAdapter(ModelAdapter):
         return ModelCapabilities(
             streaming=True,
             embeddings=True,
-            context_window=self.config.get("context_window", 8192),
+            context_window=min(8000, int(self.config.get("context_window", 8000))),
             supports_system_prompt=True,
             quantization_supported=True,
             multimodal=True,

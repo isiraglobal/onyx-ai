@@ -59,9 +59,11 @@ class TransformersModelAdapter(ModelAdapter):
         self,
         prompt: str,
         system_prompt: Optional[str] = None,
-        temperature: float = 0.7,
+        temperature: float = 0.0,
         max_tokens: int = 512,
         stop: Optional[List[str]] = None,
+        top_p: float = 0.1,
+        repeat_penalty: float = 1.05,
     ) -> ModelResponse:
         if not self.model or not self.tokenizer:
             raise RuntimeError("Transformers model is not loaded.")
@@ -89,12 +91,19 @@ class TransformersModelAdapter(ModelAdapter):
             model_inputs = self.tokenizer([formatted_input], return_tensors="pt").to(self.model.device)
             input_len = model_inputs["input_ids"].shape[1]
 
+            gen_kwargs: Dict[str, Any] = {
+                "max_new_tokens": max_tokens,
+                "do_sample": (temperature > 0),
+                "repetition_penalty": repeat_penalty,
+                "pad_token_id": self.tokenizer.pad_token_id,
+            }
+            if temperature > 0:
+                gen_kwargs["temperature"] = temperature
+                gen_kwargs["top_p"] = top_p
+
             outputs = self.model.generate(
                 **model_inputs,
-                max_new_tokens=max_tokens,
-                temperature=temperature if temperature > 0 else None,
-                do_sample=(temperature > 0),
-                pad_token_id=self.tokenizer.pad_token_id,
+                **gen_kwargs,
             )
 
             generated_ids = outputs[0][input_len:]
@@ -117,11 +126,16 @@ class TransformersModelAdapter(ModelAdapter):
         self,
         prompt: str,
         system_prompt: Optional[str] = None,
-        temperature: float = 0.7,
+        temperature: float = 0.0,
         max_tokens: int = 512,
         stop: Optional[List[str]] = None,
+        top_p: float = 0.1,
+        repeat_penalty: float = 1.05,
     ) -> AsyncIterator[GenerationChunk]:
-        resp = await self.generate(prompt, system_prompt, temperature, max_tokens, stop)
+        resp = await self.generate(
+            prompt, system_prompt, temperature, max_tokens, stop,
+            top_p=top_p, repeat_penalty=repeat_penalty,
+        )
         words = resp.content.split(" ")
         for i, word in enumerate(words):
             chunk = word + (" " if i < len(words) - 1 else "")
@@ -147,7 +161,7 @@ class TransformersModelAdapter(ModelAdapter):
         return ModelCapabilities(
             streaming=True,
             embeddings=True,
-            context_window=8192,
+            context_window=8000,
             supports_system_prompt=True,
             quantization_supported=True,
             multimodal=False,

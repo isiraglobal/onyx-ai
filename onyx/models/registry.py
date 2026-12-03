@@ -71,6 +71,27 @@ class ModelRegistry:
             self.active_adapter_name = "mock"
             return mock
 
+        # 1b. Check LM Studio (OpenAI-compatible server on localhost:1234/v1)
+        lms_url = self.config.get("lmstudio_base_url", "http://localhost:1234/v1")
+        lms_model = self.config.get("lmstudio_default_model", "default")
+        lmstudio = VLLMModelAdapter(model_name=lms_model, base_url=lms_url)
+        if await lmstudio.load():
+            if lms_model == "default":
+                try:
+                    import httpx
+                    async with httpx.AsyncClient(timeout=3.0) as client:
+                        r = await client.get(f"{lms_url}/models")
+                        if r.status_code == 200:
+                            models_list = r.json().get("data", [])
+                            if models_list:
+                                lmstudio.model_name = models_list[0].get("id", "default")
+                except Exception:
+                    pass
+            self.register("lmstudio", lmstudio)
+            self.active_adapter_name = "lmstudio"
+            if preferred in ("auto", "lmstudio"):
+                return lmstudio
+
         # 2. Check Ollama
         ollama_url = self.config.get("ollama_base_url", "http://localhost:11434")
         ollama_model = self.config.get("ollama_default_model", "llama3.2:latest")

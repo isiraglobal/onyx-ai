@@ -6,6 +6,7 @@ from typing import AsyncIterator, Dict, List, Optional, Any
 from onyx.config import OnyxConfig, load_config
 from onyx.core.identity import IdentityEngine
 from onyx.core.context import ContextManager
+from onyx.core.icm import ICMStageRunner, ICMRunResult
 from onyx.core.router import TaskRouter, RouteDecision
 from onyx.core.workflow import WorkflowEngine
 from onyx.models.registry import ModelRegistry
@@ -66,8 +67,13 @@ class OnyxCore:
         # Will be instantiated after model auto-configure in initialize()
         self.agent_pool: Optional[AgentPool] = None
         self.context = ContextManager(max_context_tokens=self.config.models.context_window)
+        self.icm = ICMStageRunner(
+            workspace_root=self.sandbox.root,
+            max_tokens=self.config.models.context_window,
+        )
         self.router = TaskRouter()
         self.tracker = OutcomeTracker(log_path="data/learning/experiments/task_outcomes.jsonl")
+        self.pending_approvals: Dict[str, Dict[str, Any]] = {}
         self.is_initialized = False
 
     def _register_default_tools(self) -> None:
@@ -113,10 +119,51 @@ class OnyxCore:
         self.agent_pool = AgentPool(model=active_model, tools=self.tools, memory=self.memory)
         self.is_initialized = True
 
+    def icm_status(self) -> str:
+        """Return the deterministic ICM walk-test status table."""
+        return self.icm.format_status_table()
+
+    async def run_icm_stage(
+        self,
+        stage_name: str,
+        instruction: str = "",
+        extra_inputs: Optional[List[str]] = None,
+        auto_write: bool = False,
+    ) -> ICMRunResult:
+        """Run a single ICM stage with deterministic locks and hard-gate validation."""
+        if not self.is_initialized:
+            await self.initialize()
+        adapter = await self.model_registry.get_or_fallback()
+        return await self.icm.run_stage(
+            stage_name=stage_name,
+            model=adapter,
+            instruction=instruction,
+            extra_inputs=extra_inputs,
+            auto_write=auto_write,
+        )
+
     async def process_message(self, message: str) -> str:
         """Process an incoming user message through classification, agent execution, and memory persistence."""
         if not self.is_initialized:
             await self.initialize()
+
+        stripped = message.strip()
+        if stripped.lower() in ("status", "/status", "icm status"):
+            return self.icm.format_status_table()
+
+        if stripped.lower().startswith("/stage "):
+            parts = stripped.split(maxsplit=2)
+            stage_name = parts[1] if len(parts) > 1 else ""
+            instruction = parts[2] if len(parts) > 2 else ""
+            res = await self.run_icm_stage(stage_name=stage_name, instruction=instruction)
+            header = f"[ICM {res.stage_name}: {res.status}]"
+            if res.reasons:
+                header += f" ({'; '.join(res.reasons)})"
+            return f"{header}\n\n{res.content}"
+
+        if stripped.lower().startswith("approve ") or stripped.lower().startswith("deny "):
+            action, approval_id = stripped.split(maxsplit=1)
+            return await self.resolve_approval(approval_id.strip(), approve=(action.lower() == "approve"))
 
         start_time = time.perf_counter()
         self.context.add_turn(role="user", content=message)
@@ -157,6 +204,31 @@ class OnyxCore:
         )
 
         return response_text
+
+    def request_approval(self, tool_name: str, arguments: Dict[str, Any], reason: str) -> str:
+        """Queue a sensitive tool/CLI action for explicit human approval."""
+        import uuid
+        approval_id = str(uuid.uuid4())[:8]
+        self.pending_approvals[approval_id] = {
+            "tool": tool_name,
+            "arguments": arguments,
+            "reason": reason,
+        }
+        return approval_id
+
+    async def resolve_approval(self, approval_id: str, approve: bool = True) -> str:
+        """Execute or cancel a queued permission-gated action."""
+        item = self.pending_approvals.pop(approval_id, None)
+        if not item:
+            return f"Approval ID '{approval_id}' not found."
+        if not approve:
+            return f"Denied action '{item['tool']}' ({approval_id})."
+        args = dict(item["arguments"])
+        args["approved"] = True
+        res = await self.tools.execute(item["tool"], args)
+        if res.success:
+            return f"Approved and executed '{item['tool']}' ({approval_id}):\n{res.output}"
+        return f"Approved '{item['tool']}' ({approval_id}) but execution failed: {res.error}"
 
     async def stream_message(self, message: str) -> AsyncIterator[GenerationChunk]:
         """Stream conversational response."""

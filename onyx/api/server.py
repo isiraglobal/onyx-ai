@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager
 
 from onyx.config import OnyxConfig, load_config
 from onyx.core.orchestrator import OnyxCore
+from onyx.channels.gateway import ChannelManager
 from onyx.models.detector import detect_hardware
 from onyx.models.benchmark import benchmark_model
 from onyx.memory.categories import MemoryCategory
@@ -34,10 +35,16 @@ def create_app(core: Optional[OnyxCore] = None, config: Optional[OnyxConfig] = N
     cfg = config or load_config()
     app_core = core or OnyxCore(config=cfg)
 
+    channel_manager = ChannelManager(config=cfg.channels, handler=app_core.process_message)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         await app_core.initialize()
-        yield
+        await channel_manager.start_all()
+        try:
+            yield
+        finally:
+            await channel_manager.stop_all()
 
     app = FastAPI(
         title="ONYX Intelligence Platform",
@@ -57,6 +64,7 @@ def create_app(core: Optional[OnyxCore] = None, config: Optional[OnyxConfig] = N
     # State
     app.state.core = app_core
     app.state.config = cfg
+    app.state.channels = channel_manager
 
     # Authentication dependency
     async def check_auth(authorization: Optional[str] = Header(None)):
@@ -126,6 +134,18 @@ def create_app(core: Optional[OnyxCore] = None, config: Optional[OnyxConfig] = N
         background: str = ""
         credentials: str = ""
         compensation_terms: str = "1-2% equity at close"
+
+    class ICMStageRequest(BaseModel):
+        stage_name: str
+        instruction: str = ""
+        extra_inputs: Optional[List[str]] = None
+        auto_write: bool = False
+
+    class ChannelWebhookRequest(BaseModel):
+        source: str = "external"
+        sender: str = "user"
+        message: str
+        notify: bool = False
 
     # --- REST Endpoints ---
 
@@ -326,6 +346,57 @@ def create_app(core: Optional[OnyxCore] = None, config: Optional[OnyxConfig] = N
     @app.get("/api/v1/qla/briefing")
     async def get_daily_briefing():
         return qla_execution.get_morning_briefing()
+
+    # --- ICM Stage & Channel Gateway Endpoints ---
+
+    @app.get("/api/v1/icm/status")
+    async def get_icm_status():
+        rows = app_core.icm.status()
+        return {
+            "table": app_core.icm_status(),
+            "stages": [
+                {
+                    "stage": r.stage,
+                    "latest_output": r.latest_output,
+                    "status": r.status,
+                    "next_action": r.next_action,
+                    "reasons": r.reasons,
+                }
+                for r in rows
+            ],
+        }
+
+    @app.post("/api/v1/icm/stage", dependencies=[Depends(check_auth)])
+    async def run_icm_stage_endpoint(req: ICMStageRequest):
+        res = await app_core.run_icm_stage(
+            stage_name=req.stage_name,
+            instruction=req.instruction,
+            extra_inputs=req.extra_inputs,
+            auto_write=req.auto_write,
+        )
+        return {
+            "stage_name": res.stage_name,
+            "status": res.status,
+            "content": res.content,
+            "output_path": res.output_path,
+            "reasons": res.reasons,
+            "estimated_tokens": res.estimated_tokens,
+        }
+
+    @app.get("/api/v1/channels/status")
+    async def get_channels_status():
+        return channel_manager.status()
+
+    @app.post("/api/v1/channels/webhook", dependencies=[Depends(check_auth)])
+    async def handle_channel_webhook(req: ChannelWebhookRequest):
+        if not cfg.channels.webhook_enabled:
+            raise HTTPException(status_code=403, detail="Inbound webhook channel is disabled.")
+        return await channel_manager.handle_webhook(
+            source=req.source,
+            sender=req.sender,
+            message=req.message,
+            notify=req.notify,
+        )
 
     # --- WebSocket Streaming Endpoint ---
 

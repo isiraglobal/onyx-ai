@@ -18,7 +18,7 @@ class OllamaModelAdapter(ModelAdapter):
     ):
         super().__init__(model_name, config)
         self.base_url = (config.get("base_url") if config else None) or base_url
-        self.timeout = (config.get("timeout_seconds") if config else 120) or 120
+        self.timeout = (config.get("timeout_seconds") if config else 300) or 300
 
     async def load(self) -> bool:
         """Verify Ollama is reachable and check if model is available."""

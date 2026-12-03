@@ -42,7 +42,7 @@ models:
   ollama:
     base_url: "http://localhost:11434"
     default_model: "dolphin-llama3:latest"
-    timeout_seconds: 120
+    timeout_seconds: 300
   transformers:
     device: "auto" # auto | mps | cuda | cpu
     quantization: "4bit"

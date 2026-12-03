@@ -209,3 +209,20 @@ async def test_sandbox_permission_ask_and_approval_flow(tmp_path: Path):
     aid2 = core.request_approval("terminal_run", {"command": "echo approved_ok"}, "Needs check")
     res_approve = await core.process_message(f"approve {aid2}")
     assert "approved_ok" in res_approve
+
+
+def test_arm_cpu_training_prereq_and_kaggle_script():
+    from onyx.learning.finetune import FinetuneWorkflow
+
+    wf = FinetuneWorkflow()
+    prereqs = wf.check_prerequisites()
+    assert "recommended_training_target" in prereqs
+    if not prereqs["has_gpu"]:
+        assert prereqs["can_train"] is False
+        assert prereqs["recommended_training_target"] == "kaggle_t4"
+
+    kaggle_mod = _load_tool("kaggle_train_t4", "scripts/kaggle_train_t4.py")
+    rows = kaggle_mod.load_or_build_dataset(Path("nonexistent_train.jsonl"))
+    assert len(rows) >= 1
+    formatted = kaggle_mod.format_chat_text(rows[0])
+    assert "<|im_start|>assistant" in formatted

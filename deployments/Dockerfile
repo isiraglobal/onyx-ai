@@ -29,7 +29,8 @@ COPY --from=builder /usr/local/bin/uvicorn /usr/local/bin/uvicorn
 
 COPY onyx/ ./onyx/
 COPY configs/ ./configs/
-COPY README.md ./
+COPY AGENTS.md README.md ./
+COPY data/workspaces/main/ ./data/workspaces/main/
 
 EXPOSE 8080
 

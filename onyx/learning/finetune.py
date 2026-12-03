@@ -141,7 +141,8 @@ class FinetuneWorkflow:
             pass
 
         sufficient_ram = self.hardware.ram_gb >= 8.0
-        can_train = has_torch and sufficient_ram
+        has_gpu = self.hardware.has_cuda or self.hardware.has_mps
+        can_train = has_torch and has_gpu and sufficient_ram
 
         return {
             "can_train": can_train,
@@ -149,8 +150,11 @@ class FinetuneWorkflow:
             "has_peft": has_peft,
             "has_cuda": self.hardware.has_cuda,
             "has_mps": self.hardware.has_mps,
+            "has_gpu": has_gpu,
+            "architecture": self.hardware.architecture,
             "ram_gb": self.hardware.ram_gb,
             "recommended_backend": self.hardware.recommended_backend,
+            "recommended_training_target": "local_gpu" if has_gpu else "kaggle_t4",
         }
 
     async def run_training(self, config: TrainingConfig) -> Dict[str, Any]:

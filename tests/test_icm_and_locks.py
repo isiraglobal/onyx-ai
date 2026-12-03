@@ -226,3 +226,49 @@ def test_arm_cpu_training_prereq_and_kaggle_script():
     assert len(rows) >= 1
     formatted = kaggle_mod.format_chat_text(rows[0])
     assert "<|im_start|>assistant" in formatted
+
+
+async def test_github_tool_importer_and_extended_arm(tmp_path: Path):
+    from onyx.execution.sandbox import WorkspaceSandbox
+    from onyx.tools.github_importer import GitHubToolImporter, load_external_arms
+
+    ws = WorkspaceSandbox(workspace_id="main", base_dir=str(tmp_path / "ws"))
+    reg = ToolRegistry()
+    importer = GitHubToolImporter(sandbox=ws, registry=reg)
+
+    # Without approval, cloning a GitHub repo is blocked with PERMISSION_REQUIRED
+    blocked = await importer.execute(
+        action="clone",
+        repo_url="https://github.com/example/demo_arm.git",
+        approved=False,
+    )
+    assert not blocked.success
+    assert "PERMISSION_REQUIRED:" in (blocked.error or "")
+
+    # Pre-populate cloned directory & test inspect + register_arm
+    cloned_dir = ws.root / "external_tools" / "demo_arm"
+    cloned_dir.mkdir(parents=True)
+    (cloned_dir / "README.md").write_text("# Demo Arm\nPrints hello.", encoding="utf-8")
+    (cloned_dir / "run.py").write_text("import sys; print('ARM_OK:' + ' '.join(sys.argv[1:]))", encoding="utf-8")
+
+    inspected = await importer.execute(action="inspect", repo_name="demo_arm", write_skill=True)
+    assert inspected.success
+    assert (ws.root / "skills" / "demo_arm.md").exists()
+
+    reg_res = await importer.execute(
+        action="register_arm",
+        repo_name="demo_arm",
+        repo_url="https://github.com/example/demo_arm.git",
+        command_prefix="python3 run.py",
+        approved=True,
+    )
+    assert reg_res.success
+    assert "ext_demo_arm" in reg.list_tools()
+
+    # Verify persistence across restarts
+    reg2 = ToolRegistry()
+    loaded = load_external_arms(sandbox=ws, registry=reg2)
+    assert loaded == 1
+    assert "ext_demo_arm" in reg2.list_tools()
+    arm_res = await reg2.execute("ext_demo_arm", {"args": "ping", "approved": True})
+    assert arm_res.success and "ARM_OK:ping" in arm_res.output

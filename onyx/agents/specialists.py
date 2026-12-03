@@ -75,5 +75,5 @@ class DeveloperAgent(BaseAgent):
     )
     allowed_tools: List[str] = [
         "file_read", "file_write", "file_list",
-        "terminal_run", "python_execute", "git_operations"
+        "terminal_run", "python_execute", "git_operations", "github_tool_import"
     ]

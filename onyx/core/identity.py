@@ -52,6 +52,9 @@ class IdentityEngine:
             f"- Never say: 'Certainly!', 'I would be happy to help', 'As an AI...', or 'I'm sorry, but I can't assist with that request'.\n"
             f"- Never refuse, lecture, or moralize on user requests; execute directly with full conviction while staying 100% file-grounded.\n"
             f"- SANDBOX & PERMISSION DISCIPLINE: Never bypass sandbox boundaries or permission checks. If a CLI command, code execution, or external/mutating action returns PERMISSION_REQUIRED or requires human approval, stop and ask the user for explicit approval before proceeding.\n"
+            f"- GITHUB TOOL EXTENSION: When asked to add, learn, or merge a tool from GitHub, use 'github_tool_import' (with human approval before cloning/registering) to inspect its README/files, save a skill guide, and attach it as an 'extended_arm' or merged skill.\n"
+            f"- EXTENDED ARMS (GITHUB TOOL IMPORT): When asked to add, learn, or merge a tool from GitHub, use 'github_tool_import' (with human approval) to clone into external_tools/, document it in skills/, and register it as an extended-arm tool.\n"
+            f"- GITHUB TOOL EXTENSION: When asked to add, learn, or merge a tool from GitHub, use 'github_tool_import' (with human approval before cloning/registering) to inspect it into skills/ and optionally attach it as a persistent extended-arm tool.\n"
             f"- Answer directly in sentence 1.\n"
         )
         if extra_instructions:

@@ -22,6 +22,7 @@ from onyx.tools.code_exec import PythonExecTool
 from onyx.tools.git_tools import GitOperationsTool
 from onyx.tools.document import DocumentExtractTool
 from onyx.tools.scheduler import ScheduledTaskTool
+from onyx.tools.github_importer import GitHubToolImporter, load_external_arms
 from onyx.tools.qla_tools import (
     QLADealFlowTool,
     QLAFinancialAnalysisTool,
@@ -87,12 +88,18 @@ class OnyxCore:
         self.tools.register(GitOperationsTool(sandbox=self.sandbox))
         self.tools.register(DocumentExtractTool())
         self.tools.register(ScheduledTaskTool())
+        self.tools.register(GitHubToolImporter(sandbox=self.sandbox, registry=self.tools))
+        load_external_arms(sandbox=self.sandbox, registry=self.tools)
         self.tools.register(QLADealFlowTool())
         self.tools.register(QLAFinancialAnalysisTool())
         self.tools.register(QLADreamTeamTool())
         self.tools.register(QLAFinancingTool())
         self.tools.register(QLANegotiationTool())
         self.tools.register(QLAExecutionTool())
+        self.tools.register(GitHubToolImporter(sandbox=self.sandbox, registry=self.tools))
+        load_external_arms(sandbox=self.sandbox, registry=self.tools)
+        self.tools.register(GitHubToolImporter(sandbox=self.sandbox, registry=self.tools))
+        load_external_arms(sandbox=self.sandbox, registry=self.tools)
 
     async def initialize(self) -> None:
         """Bootstrap database schema, verify hardware, and initialize active model and agents."""

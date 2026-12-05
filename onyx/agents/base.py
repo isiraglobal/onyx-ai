@@ -70,6 +70,17 @@ class BaseAgent(ABC):
         self.memory = memory
         self.max_iterations = max_iterations
 
+    def _effective_allowed_tools(self, task: Optional[AgentTask] = None) -> List[str]:
+        """Intersect agent allowed_tools with any user-level allowed_tools restriction."""
+        base = list(self.allowed_tools)
+        if task and task.context:
+            user_allowed = task.context.get("allowed_tools")
+            if user_allowed is not None:
+                if base:
+                    return [t for t in base if t in user_allowed]
+                return list(user_allowed)
+        return base
+
     def format_system_prompt(self, task: AgentTask, memory_block: str = "") -> str:
         """Compose clean, high-conviction system prompt with relevant memory context."""
         parts = [
@@ -92,27 +103,34 @@ class BaseAgent(ABC):
             "- No Mental Math / No Fake Verification: Route calculations to deterministic scripts in _tools/ or Python/QLA tools. Never claim a check passed unless you observed its output.",
             "- Surface Uncertainty: Flag ambiguous, incomplete, or potentially biased inputs under ## Uncertainties.",
             "- ICM Discipline: Load only the current stage's CONTEXT.md and ## Inputs. Pass ## Check before writing output/, and pause for human review before the next stage.",
+            "- FILING CHECKLIST: (1) Read `data/businesses/INDEX.md` + `<business>/business.md` or `<workspace>/CONTEXT.md` + `_tools/INDEX.md` before acting; (2) Save deliverables to `<business>/out/` or `output/` and cite the path; (3) No folder = no guessing (`_tools/filing.py init` or `MISSING_INPUT:`); (4) Never delete without path named twice; (5) Keep `INDEX.md` current via `_tools/filing.py index --execute`.",
             "- SANDBOX & PERMISSIONS: Never bypass sandbox boundaries. If any CLI command, code execution, or external action returns PERMISSION_REQUIRED, stop and ask the user for explicit approval before executing.",
         ]
+
+        role_block = task.context.get("role_context_block", "") if task and task.context else ""
+        if role_block:
+            parts.append(f"\nACTIVE ROLE & WORKSPACE CONTEXT:\n{role_block}\n")
 
         if memory_block:
             parts.append(f"\nAUTHORITATIVE GROUND TRUTH DOCTRINE & MEMORY:\n{memory_block}\n")
 
-        # Only add tools if the agent is actively assigned allowed tools
-        if self.allowed_tools and self.tools:
-            tool_schemas = self.tools.get_schemas(self.allowed_tools)
-            if tool_schemas:
-                tools_desc = "\n".join([
-                    f"- {s['function']['name']}: {s['function']['description']}"
-                    for s in tool_schemas
-                ])
+        # Lazy tool discovery: inject compact 1-line index instead of full JSON schemas upfront
+        effective_tools = self._effective_allowed_tools(task)
+        if effective_tools and self.tools:
+            compact_index = self.tools.get_compact_index(effective_tools)
+            if compact_index:
                 parts.append(
-                    f"\nAVAILABLE TOOLS:\n{tools_desc}\n\n"
-                    "HOW TO CALL A TOOL:\n"
-                    "If you need to gather information or search, you MUST output ONLY a valid JSON code block:\n"
+                    f"\nAVAILABLE TOOLS (LAZY INDEX):\n{compact_index}\n\n"
+                    "HOW TO INSPECT OR CALL A TOOL:\n"
+                    "- To inspect a tool's full schema on demand, output ONLY:\n"
+                    "```json\n"
+                    "{\"action\": \"inspect_tool\", \"arguments\": {\"tool_name\": \"tool_name\"}}\n"
+                    "```\n"
+                    "- To execute a tool, output ONLY a valid JSON code block:\n"
                     "```json\n"
                     "{\"action\": \"tool_name\", \"arguments\": {\"arg\": \"val\"}}\n"
                     "```\n"
+                    "- Cite observed tool `stdout` verbatim; never summarize tool outputs from memory.\n"
                     "Do NOT refuse. Do NOT output explanations before the JSON code block."
                 )
 
@@ -172,19 +190,35 @@ class BaseAgent(ABC):
 
             # Detect tool call JSON
             tool_call = self._parse_tool_call(cleaned_text)
-            if tool_call and self.tools and self.allowed_tools:
+            effective_tools = self._effective_allowed_tools(task)
+            if tool_call and self.tools and effective_tools:
                 tool_name = tool_call.get("action")
                 tool_args = tool_call.get("arguments", {})
 
-                if tool_name in self.allowed_tools:
+                if tool_name == "inspect_tool":
+                    target_tool = str(tool_args.get("tool_name", ""))
+                    if target_tool in effective_tools:
+                        schema_text = self.tools.describe_tool(target_tool)
+                        task.messages.append(
+                            AgentMessage(
+                                role="tool",
+                                content=f"OBSERVED_STDOUT [inspect_tool:{target_tool}]:\n{schema_text}",
+                                name="inspect_tool",
+                            )
+                        )
+                    else:
+                        task.messages.append(AgentMessage(role="tool", content=f"Tool '{target_tool}' not permitted."))
+                elif tool_name in effective_tools:
                     tool_res: ToolResult = await self.tools.execute(tool_name, tool_args)
-                    result_text = f"Tool '{tool_name}' result:\n{tool_res.output if tool_res.success else 'Error: ' + str(tool_res.error)}"
+                    raw_out = tool_res.output if tool_res.success else f"Error: {tool_res.error}"
+                    result_text = f"OBSERVED_STDOUT [{tool_name}]:\n{raw_out}"
                     task.messages.append(AgentMessage(role="tool", content=result_text, name=tool_name))
                 else:
                     task.messages.append(AgentMessage(role="tool", content=f"Tool '{tool_name}' not permitted."))
             else:
+                from onyx.core.output_contract import enforce_output_contract
                 task.status = TaskStatus.COMPLETED
-                task.result = cleaned_text
+                task.result = enforce_output_contract(cleaned_text)
                 task.completed_at = time.time()
                 return task
 

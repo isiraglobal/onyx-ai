@@ -272,3 +272,180 @@ async def test_github_tool_importer_and_extended_arm(tmp_path: Path):
     assert "ext_demo_arm" in reg2.list_tools()
     arm_res = await reg2.execute("ext_demo_arm", {"args": "ping", "approved": True})
     assert arm_res.success and "ARM_OK:ping" in arm_res.output
+
+
+def test_lazy_tool_index_and_json_cli(tmp_path: Path, capsys):
+    index_path = Path(__file__).resolve().parent.parent / "data" / "workspaces" / "main" / "_tools" / "INDEX.md"
+    assert index_path.is_file()
+    lines = index_path.read_text(encoding="utf-8").splitlines()
+    assert len(lines) < 40
+    content = "\n".join(lines)
+    assert "calc" in content and "check_gate" in content and "gate_exec" in content
+
+    import json as _json
+    calc = _load_tool("icm_calc", "data/workspaces/main/_tools/calc.py")
+    assert calc.main(["--json", "margin", "--revenue", "1000", "--cost", "250"]) == 0
+    captured = capsys.readouterr()
+    parsed = _json.loads(captured.out.strip())
+    assert parsed["tool"] == "calc"
+    assert parsed["profit"] == 750.0
+    assert parsed["margin_pct"] == 75.0
+
+    gate_exec = _load_tool("icm_gate_exec", "data/workspaces/main/_tools/gate_exec.py")
+    # Default is dry-run
+    assert gate_exec.main(
+        ["write-note", "--target", "out.md", "--content", "hello"],
+        workspace_root=tmp_path,
+    ) == 0
+    dry_out = _json.loads(capsys.readouterr().out.strip())
+    assert dry_out["mode"] == "dry_run"
+    assert dry_out["executed"] is False
+    assert not (tmp_path / "out.md").exists()
+
+    # --execute without --check-file is blocked
+    assert gate_exec.main(
+        ["write-note", "--target", "out.md", "--content", "hello", "--execute"],
+        workspace_root=tmp_path,
+    ) == 1
+    blocked_out = _json.loads(capsys.readouterr().out.strip())
+    assert blocked_out["status"] == "BLOCKED"
+
+    # --execute with valid --check-file succeeds
+    chk = tmp_path / "valid_brief.md"
+    chk.write_text("# Brief\n- Source: `shared/data.md`\n\n## Uncertainties\n- None.\n", encoding="utf-8")
+    assert gate_exec.main(
+        ["write-note", "--target", "out.md", "--content", "hello", "--execute", "--check-file", "valid_brief.md"],
+        workspace_root=tmp_path,
+    ) == 0
+    exec_out = _json.loads(capsys.readouterr().out.strip())
+    assert exec_out["status"] == "EXECUTED"
+    assert exec_out["executed"] is True
+    assert (tmp_path / "out.md").read_text(encoding="utf-8") == "hello"
+
+
+async def test_lazy_tool_discovery_in_base_agent():
+    model = MockModelAdapter()
+    model.register_response(
+        "OBSERVED_STDOUT [echo_tool]",
+        "Verified stdout: OBSERVED_OUTPUT:99",
+    )
+    model.register_response(
+        "OBSERVED_STDOUT [inspect_tool:echo_tool]",
+        '```json\n{"action": "echo_tool", "arguments": {"val": "99"}}\n```',
+    )
+    model.register_response(
+        "Inspect and run",
+        '```json\n{"action": "inspect_tool", "arguments": {"tool_name": "echo_tool"}}\n```',
+    )
+
+    tools = ToolRegistry()
+    tools.register(_EchoTool())
+    compact = tools.get_compact_index(["echo_tool"])
+    assert "- echo_tool: Echoes input" in compact
+    assert "properties" not in compact  # Schema not stuffed upfront
+
+    agent = _ToolTestAgent(model=model, tools=tools, max_iterations=5)
+    sys_prompt = agent.format_system_prompt(AgentTask(goal="Inspect and run"))
+    assert "LAZY INDEX" in sys_prompt
+    assert "inspect_tool" in sys_prompt
+
+    res = await agent.execute_task(AgentTask(goal="Inspect and run"))
+    assert res.status == TaskStatus.COMPLETED
+    assert "OBSERVED_OUTPUT:99" in (res.result or "")
+
+
+async def test_role_switching_user_and_workspace_context(tmp_path: Path):
+    from onyx.config import load_config
+    from onyx.core.role_context import RoleContextResolver
+
+    ws_root = tmp_path / "workspaces"
+    users_root = tmp_path / "users"
+    (ws_root / "cvs-toolkit").mkdir(parents=True)
+    (ws_root / "newark").mkdir(parents=True)
+    users_root.mkdir(parents=True)
+
+    (ws_root / "cvs-toolkit" / "CONTEXT.md").write_text("# CVS Toolkit\nFocus on retail pharma workflows.", encoding="utf-8")
+    (ws_root / "newark" / "CONTEXT.md").write_text("# Newark\nFocus on Newark funnels.", encoding="utf-8")
+    (users_root / "alice.md").write_text(
+        "# Alice\n- Role: Deal Lead\n- Allowed Workspaces: cvs-toolkit\n- Allowed Tools: file_read\n- Voice: Crisp.\n",
+        encoding="utf-8",
+    )
+
+    resolver = RoleContextResolver(workspaces_root=ws_root, users_root=users_root)
+    ok_res = resolver.resolve(user_id="alice", workspace_id="cvs-toolkit")
+    assert ok_res.ok is True
+    assert "CVS Toolkit" in ok_res.prompt_block
+    assert "Deal Lead" in ok_res.prompt_block
+    assert ok_res.allowed_tools == ["file_read"]
+
+    denied_res = resolver.resolve(user_id="alice", workspace_id="newark")
+    assert denied_res.ok is False
+    assert "PERMISSION_DENIED" in (denied_res.error or "")
+
+    missing_res = resolver.resolve(user_id="bob", workspace_id="cvs-toolkit")
+    assert missing_res.ok is False
+    assert "MISSING_INPUT" in (missing_res.error or "")
+
+    # Verify OnyxCore + FastAPI /api/v1/chat pass-through
+    cfg = load_config()
+    cfg.execution.sandbox_root = str(ws_root)
+    core = OnyxCore(config=cfg)
+    core.role_resolver = resolver
+    await core.initialize()
+
+    app = create_app(core=core, config=cfg)
+    client = TestClient(app)
+    resp = client.post(
+        "/api/v1/chat",
+        json={"message": "status", "user_id": "alice", "workspace_id": "newark"},
+    )
+    assert resp.status_code == 200
+    assert "PERMISSION_DENIED" in resp.json()["response"]
+
+
+def test_business_filing_system_and_output_contract(tmp_path: Path, capsys):
+    import json as _json
+    import shutil
+    from onyx.core.output_contract import enforce_output_contract
+    from onyx.core.role_context import RoleContextResolver
+
+    # Output contract strips sycophantic openers, apologies, and trailing offers
+    raw = "Sure, here's the summary: Revenue is $10,000. I'm sorry for the delay. Would you like me to send it?"
+    cleaned = enforce_output_contract(raw)
+    assert not cleaned.lower().startswith("sure")
+    assert "I'm sorry" not in cleaned
+    assert "Would you like" not in cleaned
+    assert "Revenue is $10,000." in cleaned
+
+    # Filing CLI: copy _template into tmp_path and test dry-run + execute + list + index
+    repo_root = Path(__file__).resolve().parent.parent
+    biz_root = tmp_path / "businesses"
+    shutil.copytree(repo_root / "data" / "businesses" / "_template", biz_root / "_template")
+
+    filing = _load_tool("icm_filing", "data/workspaces/main/_tools/filing.py")
+    assert filing.main(["--json", "init", "01-acme", "--name", "Acme Corp"], businesses_root=biz_root) == 0
+    dry = _json.loads(capsys.readouterr().out.strip())
+    assert dry["mode"] == "dry_run"
+    assert not (biz_root / "01-acme").exists()
+
+    assert filing.main(["--json", "init", "01-acme", "--name", "Acme Corp", "--execute"], businesses_root=biz_root) == 0
+    exe = _json.loads(capsys.readouterr().out.strip())
+    assert exe["status"] == "EXECUTED"
+    assert (biz_root / "01-acme" / "business.md").is_file()
+    assert (biz_root / "01-acme" / "out").is_dir()
+    assert "01-acme" in (biz_root / "INDEX.md").read_text(encoding="utf-8")
+
+    assert filing.main(["--json", "list"], businesses_root=biz_root) == 0
+    listed = _json.loads(capsys.readouterr().out.strip())
+    assert listed["businesses"][0]["business_id"] == "01-acme"
+    assert listed["businesses"][0]["status"] == "READY"
+
+    # RoleContextResolver loads business_id and fails closed when missing
+    resolver = RoleContextResolver(workspaces_root=tmp_path / "workspaces", businesses_root=biz_root)
+    ok_biz = resolver.resolve(business_id="01-acme")
+    assert ok_biz.ok is True
+    assert "Acme Corp" in ok_biz.prompt_block
+
+    missing_biz = resolver.resolve(business_id="99-nonexistent")
+    assert missing_biz.ok is False
+    assert "MISSING_INPUT:" in (missing_biz.error or "")

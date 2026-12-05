@@ -1,12 +1,14 @@
 """Central ONYX intelligence orchestrator linking all subsystems."""
 
 import asyncio
+from pathlib import Path
 import time
 from typing import AsyncIterator, Dict, List, Optional, Any
 from onyx.config import OnyxConfig, load_config
 from onyx.core.identity import IdentityEngine
 from onyx.core.context import ContextManager
 from onyx.core.icm import ICMStageRunner, ICMRunResult
+from onyx.core.role_context import RoleContextResolver
 from onyx.core.router import TaskRouter, RouteDecision
 from onyx.core.workflow import WorkflowEngine
 from onyx.models.registry import ModelRegistry
@@ -71,6 +73,9 @@ class OnyxCore:
         self.icm = ICMStageRunner(
             workspace_root=self.sandbox.root,
             max_tokens=self.config.models.context_window,
+        )
+        self.role_resolver = RoleContextResolver(
+            workspaces_root=Path(self.config.execution.sandbox_root),
         )
         self.router = TaskRouter()
         self.tracker = OutcomeTracker(log_path="data/learning/experiments/task_outcomes.jsonl")
@@ -149,20 +154,51 @@ class OnyxCore:
             auto_write=auto_write,
         )
 
-    async def process_message(self, message: str) -> str:
-        """Process an incoming user message through classification, agent execution, and memory persistence."""
+    async def process_message(
+        self,
+        message: str,
+        user_id: Optional[str] = None,
+        workspace_id: Optional[str] = None,
+        business_id: Optional[str] = None,
+    ) -> str:
+        """Process an incoming user message through role/workspace/business resolution, classification, agent execution, and memory persistence."""
         if not self.is_initialized:
             await self.initialize()
 
+        task_context: Dict[str, Any] = {}
+        active_icm = self.icm
+        if user_id or workspace_id or business_id:
+            resolved = self.role_resolver.resolve(
+                user_id=user_id,
+                workspace_id=workspace_id,
+                business_id=business_id,
+            )
+            if not resolved.ok:
+                return resolved.error or "MISSING_INPUT: Unable to resolve user or workspace context."
+            if resolved.prompt_block:
+                task_context["role_context_block"] = resolved.prompt_block
+            if resolved.allowed_tools is not None:
+                task_context["allowed_tools"] = resolved.allowed_tools
+            if resolved.workspace is not None:
+                active_icm = ICMStageRunner(
+                    workspace_root=resolved.workspace.path,
+                    max_tokens=self.config.models.context_window,
+                )
+
         stripped = message.strip()
         if stripped.lower() in ("status", "/status", "icm status"):
-            return self.icm.format_status_table()
+            return active_icm.format_status_table()
 
         if stripped.lower().startswith("/stage "):
             parts = stripped.split(maxsplit=2)
             stage_name = parts[1] if len(parts) > 1 else ""
             instruction = parts[2] if len(parts) > 2 else ""
-            res = await self.run_icm_stage(stage_name=stage_name, instruction=instruction)
+            adapter = await self.model_registry.get_or_fallback()
+            res = await active_icm.run_stage(
+                stage_name=stage_name,
+                model=adapter,
+                instruction=instruction,
+            )
             header = f"[ICM {res.stage_name}: {res.status}]"
             if res.reasons:
                 header += f" ({'; '.join(res.reasons)})"
@@ -182,7 +218,7 @@ class OnyxCore:
         supervisor = self.agent_pool.get_agent("supervisor")
         target_agent = self.agent_pool.get_agent(route.target_agent) or supervisor
 
-        task = AgentTask(goal=message, assigned_agent=target_agent.name)
+        task = AgentTask(goal=message, assigned_agent=target_agent.name, context=task_context)
         res_task = await target_agent.execute_task(task)
 
         elapsed = time.perf_counter() - start_time
@@ -237,12 +273,23 @@ class OnyxCore:
             return f"Approved and executed '{item['tool']}' ({approval_id}):\n{res.output}"
         return f"Approved '{item['tool']}' ({approval_id}) but execution failed: {res.error}"
 
-    async def stream_message(self, message: str) -> AsyncIterator[GenerationChunk]:
+    async def stream_message(
+        self,
+        message: str,
+        user_id: Optional[str] = None,
+        workspace_id: Optional[str] = None,
+        business_id: Optional[str] = None,
+    ) -> AsyncIterator[GenerationChunk]:
         """Stream conversational response."""
         if not self.is_initialized:
             await self.initialize()
 
-        full_response = await self.process_message(message)
+        full_response = await self.process_message(
+            message,
+            user_id=user_id,
+            workspace_id=workspace_id,
+            business_id=business_id,
+        )
         words = full_response.split(" ")
         for i, word in enumerate(words):
             chunk = word + (" " if i < len(words) - 1 else "")

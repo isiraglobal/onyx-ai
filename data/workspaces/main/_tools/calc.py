@@ -9,6 +9,7 @@ Usage:
 
 import argparse
 import ast
+import json
 import operator
 import sys
 from typing import Any
@@ -46,6 +47,7 @@ def eval_expr(expr: str) -> float:
 
 def main(argv: Any = None) -> int:
     parser = argparse.ArgumentParser(description="Deterministic calculator for ONYX.")
+    parser.add_argument("--json", action="store_true", help="Emit strict JSON to stdout")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_eval = sub.add_parser("eval", help="Evaluate arithmetic expression")
@@ -60,16 +62,37 @@ def main(argv: Any = None) -> int:
 
     args = parser.parse_args(argv)
     if args.cmd == "eval":
-        print(round(eval_expr(args.expression), 6))
+        val = round(eval_expr(args.expression), 6)
+        if args.json:
+            print(json.dumps({"tool": "calc", "cmd": "eval", "expression": args.expression, "result": val}))
+        else:
+            print(val)
     elif args.cmd == "sum":
-        print(round(sum(args.numbers), 6))
+        val = round(sum(args.numbers), 6)
+        if args.json:
+            print(json.dumps({"tool": "calc", "cmd": "sum", "numbers": args.numbers, "result": val}))
+        else:
+            print(val)
     elif args.cmd == "margin":
         if args.revenue == 0:
-            print("ERROR: revenue cannot be zero", file=sys.stderr)
+            if args.json:
+                print(json.dumps({"tool": "calc", "cmd": "margin", "error": "revenue cannot be zero"}))
+            else:
+                print("ERROR: revenue cannot be zero", file=sys.stderr)
             return 1
-        profit = args.revenue - args.cost
-        margin_pct = (profit / args.revenue) * 100.0
-        print(f"profit={round(profit, 4)} margin_pct={round(margin_pct, 2)}%")
+        profit = round(args.revenue - args.cost, 4)
+        margin_pct = round((profit / args.revenue) * 100.0, 2)
+        if args.json:
+            print(json.dumps({
+                "tool": "calc",
+                "cmd": "margin",
+                "revenue": args.revenue,
+                "cost": args.cost,
+                "profit": profit,
+                "margin_pct": margin_pct,
+            }))
+        else:
+            print(f"profit={profit} margin_pct={margin_pct}%")
     return 0
 
 

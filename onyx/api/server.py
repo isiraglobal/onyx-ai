@@ -78,6 +78,9 @@ def create_app(core: Optional[OnyxCore] = None, config: Optional[OnyxConfig] = N
     class ChatRequest(BaseModel):
         message: str
         model: Optional[str] = None
+        user_id: Optional[str] = None
+        workspace_id: Optional[str] = None
+        business_id: Optional[str] = None
 
     class MemoryAddRequest(BaseModel):
         content: str
@@ -166,8 +169,19 @@ def create_app(core: Optional[OnyxCore] = None, config: Optional[OnyxConfig] = N
 
     @app.post("/api/v1/chat", dependencies=[Depends(check_auth)])
     async def post_chat(req: ChatRequest):
-        reply = await app_core.process_message(req.message)
-        return {"response": reply, "model": app_core.model_registry.active_adapter_name}
+        reply = await app_core.process_message(
+            req.message,
+            user_id=req.user_id,
+            workspace_id=req.workspace_id,
+            business_id=req.business_id,
+        )
+        return {
+            "response": reply,
+            "model": app_core.model_registry.active_adapter_name,
+            "user_id": req.user_id,
+            "workspace_id": req.workspace_id,
+            "business_id": req.business_id,
+        }
 
     @app.get("/api/v1/models")
     async def list_models():

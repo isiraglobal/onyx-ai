@@ -73,7 +73,9 @@ onyx train --model apex-light --minutes 12   # quick LoRA on repo data
 ```
 
 Full requirements, license notes, and per-tier training defaults live in
-[docs/MODELS.md](docs/MODELS.md).
+[docs/MODELS.md](docs/MODELS.md). The one-page comparison table is
+[SIZE_TABLE.md](SIZE_TABLE.md), and every GitHub release ships one installable
+zip per size (see the release assets).
 
 ---
 

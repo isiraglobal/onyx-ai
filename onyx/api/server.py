@@ -59,7 +59,7 @@ def create_app(core: Optional[OnyxCore] = None, config: Optional[OnyxConfig] = N
 
     app = FastAPI(
         title="ONYX Intelligence Platform",
-        version="0.3.1",
+        version="0.3.2",
         description="Portable, Self-Improving Personal AI Gateway",
         lifespan=lifespan,
     )
@@ -183,7 +183,7 @@ def create_app(core: Optional[OnyxCore] = None, config: Optional[OnyxConfig] = N
     @app.get("/health")
     @app.get("/healthz")
     async def liveness_probe():
-        return {"status": "ok", "service": "onyx", "version": "0.3.1"}
+        return {"status": "ok", "service": "onyx", "version": "0.3.2"}
 
     @app.get("/readyz")
     async def readiness_probe():
@@ -206,7 +206,7 @@ def create_app(core: Optional[OnyxCore] = None, config: Optional[OnyxConfig] = N
         return {
             "status": "healthy",
             "system_name": cfg.identity.role,
-            "version": "0.3.1",
+            "version": "0.3.2",
             "active_model": active_model,
             "memory_backend": cfg.memory.backend,
             "memory_records_count": records_count,

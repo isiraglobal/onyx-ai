@@ -115,6 +115,24 @@ dependencies are missing, or when `--dry-run` is used, the command reports
 On CPU-only hosts the trainer forces batch size 1 and caps sequence length at
 384 tokens so the run still finishes inside the budget.
 
+## Release bundles
+
+Every tagged release publishes one zip per size, built by
+`scripts/build_release_bundles.py`:
+
+- `ONYX-Apex-Pico-v<version>.zip` … `ONYX-Apex-Max-v<version>.zip`
+- each zip contains the wheel, this size's requirement table, `SIZE_TABLE.md`,
+  `MODELS.md`, `model.json`, `SHA256SUMS.txt`, and an `install.sh` that pulls
+  only that model's weights
+
+```bash
+# Rebuild all bundles locally (builds the wheel first)
+python scripts/build_release_bundles.py
+
+# Rebuild a single size from an existing wheel
+python scripts/build_release_bundles.py --models apex-light --wheel dist/onyx_ai-*.whl
+```
+
 ## Adding your own option
 
 Edit `onyx/models/model_catalog.json` (schema: `schema_version: 1`) and add an

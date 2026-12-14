@@ -15,11 +15,13 @@ from onyx.models.registry import ModelRegistry
 from onyx.models.base import ModelAdapter, GenerationChunk
 from onyx.memory.manager import MemoryManager
 from onyx.memory.categories import MemoryCategory
+from onyx.memory.postgres_store import PostgresMemoryStore
 from onyx.tools.registry import ToolRegistry
 from onyx.tools.terminal import TerminalTool
 from onyx.tools.filesystem import FileReadTool, FileWriteTool, FileListTool
 from onyx.tools.browser import WebPageReadTool
 from onyx.tools.web_search import WebSearchTool
+from onyx.tools.http_client import HttpRequestTool, WebDownloadTool
 from onyx.tools.code_exec import PythonExecTool
 from onyx.tools.git_tools import GitOperationsTool
 from onyx.tools.document import DocumentExtractTool
@@ -58,13 +60,21 @@ class OnyxCore:
         )
 
         # Initialize tools
+        self.scheduler = ScheduledTaskTool(jobs_file=self.config.daemon.jobs_file)
         self.tools = ToolRegistry(permissions=self.permissions)
         self._register_default_tools()
 
-        # Initialize memory
-        self.memory = MemoryManager(db_path=self.config.memory.sqlite_path)
+        # Initialize memory (SQLite or PostgreSQL + pgvector)
+        if self.config.memory.backend == "postgres":
+            pg_store = PostgresMemoryStore(
+                pg_url=self.config.memory.pg_url,
+                dimension=self.config.memory.vector_dimension,
+            )
+            self.memory = MemoryManager(store=pg_store, db_path=self.config.memory.sqlite_path)
+        else:
+            self.memory = MemoryManager(db_path=self.config.memory.sqlite_path)
 
-        # Initialize models
+        # Initialize models (local + cloud)
         self.model_registry = ModelRegistry(config=self.config.models.__dict__)
 
         # Will be instantiated after model auto-configure in initialize()
@@ -83,16 +93,19 @@ class OnyxCore:
         self.is_initialized = False
 
     def _register_default_tools(self) -> None:
+        allow_net = self.config.execution.allow_network
         self.tools.register(TerminalTool(sandbox=self.sandbox))
         self.tools.register(FileReadTool(sandbox=self.sandbox))
         self.tools.register(FileWriteTool(sandbox=self.sandbox))
         self.tools.register(FileListTool(sandbox=self.sandbox))
-        self.tools.register(WebPageReadTool())
-        self.tools.register(WebSearchTool())
+        self.tools.register(WebPageReadTool(permissions=self.permissions, allow_network=allow_net))
+        self.tools.register(WebSearchTool(permissions=self.permissions, allow_network=allow_net))
+        self.tools.register(HttpRequestTool(permissions=self.permissions, allow_network=allow_net))
+        self.tools.register(WebDownloadTool(sandbox=self.sandbox, permissions=self.permissions, allow_network=allow_net))
         self.tools.register(PythonExecTool(sandbox=self.sandbox))
         self.tools.register(GitOperationsTool(sandbox=self.sandbox))
         self.tools.register(DocumentExtractTool())
-        self.tools.register(ScheduledTaskTool())
+        self.tools.register(self.scheduler)
         self.tools.register(GitHubToolImporter(sandbox=self.sandbox, registry=self.tools))
         load_external_arms(sandbox=self.sandbox, registry=self.tools)
         self.tools.register(QLADealFlowTool())
@@ -101,10 +114,6 @@ class OnyxCore:
         self.tools.register(QLAFinancingTool())
         self.tools.register(QLANegotiationTool())
         self.tools.register(QLAExecutionTool())
-        self.tools.register(GitHubToolImporter(sandbox=self.sandbox, registry=self.tools))
-        load_external_arms(sandbox=self.sandbox, registry=self.tools)
-        self.tools.register(GitHubToolImporter(sandbox=self.sandbox, registry=self.tools))
-        load_external_arms(sandbox=self.sandbox, registry=self.tools)
 
     async def initialize(self) -> None:
         """Bootstrap database schema, verify hardware, and initialize active model and agents."""

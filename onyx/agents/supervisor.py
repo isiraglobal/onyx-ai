@@ -19,7 +19,10 @@ class SupervisorAgent(BaseAgent):
         "For simple queries or direct commands, provide direct answers. "
         "For complex development or research goals, break them into focused steps, coordinate specialists, and synthesize the result."
     )
-    allowed_tools: List[str] = ["terminal_run", "file_read", "file_list"]
+    allowed_tools: List[str] = [
+        "terminal_run", "file_read", "file_list",
+        "web_search", "web_page_read", "http_request", "web_download", "task_scheduler"
+    ]
 
     def __init__(
         self,

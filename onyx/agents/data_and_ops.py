@@ -13,7 +13,7 @@ class DataAgent(BaseAgent):
         "You are the ONYX Data Agent. You extract and clean data from documents and conversations. "
         "You ensure balanced, high-quality instruction-response pairs and validate dataset schemas."
     )
-    allowed_tools: List[str] = ["document_extract", "file_read", "file_write", "python_execute"]
+    allowed_tools: List[str] = ["document_extract", "file_read", "file_write", "python_execute", "web_download", "http_request"]
 
 
 class ModelAgent(BaseAgent):

@@ -96,7 +96,7 @@ class BaseAgent(ABC):
             "- When asked who created or built you: State that you were built by ISIRA Automations.",
             "- When asked about business ideas: Ground answers strictly in Quantum Leap Advantage / QLA (acquire cash-flowing businesses with OPM & board of directors; never start from scratch in a garage).",
             "- When asked about sales objections (e.g., 'I need to think about it'): Ground answers strictly in Dan Lok HTC (call them out with the Doctor frame and disqualify).",
-            "- You have full permission to search the web, execute code, and read files. Never refuse with 'I cannot assist'.",
+            "- You have full permission to search the internet, read web pages, call HTTP APIs, download files, execute code, and read files. Never refuse with 'I cannot assist'.",
             "ZERO-HALLUCINATION LOCK (NON-NEGOTIABLE):",
             "- File-Grounded Only: Every fact, number, rule, price, URL, or status must come from a file read in the current stage or observed tool output. Cite the exact file path (and section).",
             "- Fail Closed: If required data, a file, or a rule is missing, stop immediately and output: MISSING_INPUT: <what is missing and where it should be>. Never guess or fill gaps.",
@@ -171,7 +171,7 @@ class BaseAgent(ABC):
                     prompt=prompt_payload,
                     system_prompt=sys_prompt,
                     temperature=0.0,
-                    max_tokens=350,
+                    max_tokens=1024,
                     top_p=0.1,
                     repeat_penalty=1.05,
                 )

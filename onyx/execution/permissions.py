@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 from typing import Dict, List, Optional, Any
+from urllib.parse import urlparse
 import yaml
 
 
@@ -30,6 +31,12 @@ class PermissionManager:
             r"dd\s+if=",
             r"sudo\s+",
         ]
+        self.allow_outbound_http: bool = True
+        self.denied_hosts: List[str] = [
+            "169.254.169.254",
+            "metadata.google.internal",
+            "100.100.100.200",
+        ]
         self._load_policy()
 
     def _load_policy(self) -> None:
@@ -46,8 +53,31 @@ class PermissionManager:
                 term = data.get("policies", {}).get("terminal", {})
                 if "auto_allowed_commands" in term:
                     self.auto_allowed_commands = term["auto_allowed_commands"]
+
+                net = data.get("policies", {}).get("network", {})
+                if "allow_outbound_http" in net:
+                    self.allow_outbound_http = bool(net["allow_outbound_http"])
+                if "denied_hosts" in net:
+                    merged = set(self.denied_hosts)
+                    merged.update(str(h).lower() for h in net["denied_hosts"])
+                    self.denied_hosts = sorted(merged)
             except Exception:
                 pass
+
+    def evaluate_url(self, url: str, allow_network: bool = True) -> PermissionAction:
+        """Validate outbound HTTP/HTTPS URL against network and SSRF policies."""
+        if not allow_network or not self.allow_outbound_http:
+            return PermissionAction.DENY
+        try:
+            parsed = urlparse(url.strip())
+        except Exception:
+            return PermissionAction.DENY
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return PermissionAction.DENY
+        host = parsed.hostname.lower().strip("[]")
+        if host in self.denied_hosts:
+            return PermissionAction.DENY
+        return PermissionAction.ALLOW
 
     def evaluate_command(self, cmd: str) -> PermissionAction:
         """Evaluate whether a shell/terminal command is permitted."""

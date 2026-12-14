@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, asdict
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -90,7 +91,9 @@ class AuditLogger:
 
 
 def verify_auth_token(token: Optional[str], expected_token: Optional[str]) -> bool:
-    """Validate bearer token against configured secret."""
+    """Validate bearer token against configured secret using constant-time comparison."""
     if not expected_token:
         return True  # Auth not required
-    return token == expected_token
+    if not token:
+        return False
+    return hmac.compare_digest(token.encode("utf-8"), expected_token.encode("utf-8"))

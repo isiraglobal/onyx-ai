@@ -1,10 +1,12 @@
-"""Hardware and acceleration capability detection."""
+"""Hardware, OS, container, and cloud runtime capability detection."""
 
 from dataclasses import dataclass, asdict
 import os
+from pathlib import Path
 import platform
 import shutil
 import subprocess
+import sys
 from typing import Optional, Dict, Any
 
 
@@ -23,34 +25,91 @@ class HardwareProfile:
     cuda_vram_gb: Optional[float] = None
     recommended_quantization: str = "4bit"
     recommended_backend: str = "ollama"
+    is_container: bool = False
+    cloud_platform: Optional[str] = None
+    python_version: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
 
 
-def detect_hardware() -> HardwareProfile:
-    """Inspect current host machine and determine inference hardware capabilities."""
-    os_name = platform.system()
-    arch = platform.machine()
-    cpu_cores = os.cpu_count() or 4
+def _detect_cloud_environment() -> tuple[bool, Optional[str]]:
+    """Detect whether ONYX is running inside a container or managed cloud platform."""
+    is_container = Path("/.dockerenv").exists() or bool(os.getenv("KUBERNETES_SERVICE_HOST"))
+    if not is_container and Path("/proc/1/cgroup").exists():
+        try:
+            cgroup = Path("/proc/1/cgroup").read_text(encoding="utf-8", errors="ignore")
+            if any(k in cgroup for k in ("docker", "kubepods", "containerd", "ecs")):
+                is_container = True
+        except Exception:
+            pass
 
-    # Calculate RAM
+    cloud_platform: Optional[str] = None
+    if os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_PROJECT_ID"):
+        cloud_platform = "railway"
+    elif os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID"):
+        cloud_platform = "render"
+    elif os.getenv("FLY_APP_NAME"):
+        cloud_platform = "fly.io"
+    elif os.getenv("K_SERVICE"):
+        cloud_platform = "gcp-cloud-run"
+    elif os.getenv("ECS_CONTAINER_METADATA_URI") or os.getenv("AWS_EXECUTION_ENV"):
+        cloud_platform = "aws"
+    elif os.getenv("KUBERNETES_SERVICE_HOST"):
+        cloud_platform = "kubernetes"
+    elif os.getenv("DYNO"):
+        cloud_platform = "heroku"
+    elif is_container:
+        cloud_platform = "docker"
+
+    return is_container, cloud_platform
+
+
+def _detect_ram_gb(os_name: str) -> float:
     ram_gb = 8.0
     try:
         if os_name == "Darwin":
             out = subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True).strip()
             ram_gb = round(int(out) / (1024 ** 3), 2)
         elif os_name == "Linux":
-            with open("/proc/meminfo", "r") as f:
+            with open("/proc/meminfo", "r", encoding="utf-8") as f:
                 for line in f:
                     if line.startswith("MemTotal:"):
                         kb = int(line.split()[1])
                         ram_gb = round(kb / (1024 ** 2), 2)
                         break
+        elif os_name == "Windows":
+            import ctypes
+
+            class _MemoryStatusEx(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("sullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            stat = _MemoryStatusEx()
+            stat.dwLength = ctypes.sizeof(_MemoryStatusEx)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+                ram_gb = round(stat.ullTotalPhys / (1024 ** 3), 2)
     except Exception:
         pass
+    return ram_gb
 
-    # Disk free space in current directory
+
+def detect_hardware() -> HardwareProfile:
+    """Inspect current host machine (macOS, Linux, Windows, Cloud) and determine capabilities."""
+    os_name = platform.system()
+    arch = platform.machine()
+    cpu_cores = os.cpu_count() or 4
+    ram_gb = _detect_ram_gb(os_name)
+
     disk_free_gb = 50.0
     try:
         stat = shutil.disk_usage(".")
@@ -65,11 +124,12 @@ def detect_hardware() -> HardwareProfile:
     cuda_device_name = None
     cuda_vram_gb = None
 
-    # Check torch capabilities if available
     try:
         import torch
         if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
             has_mps = True
+        if getattr(torch.version, "hip", None):
+            has_rocm = True
         if torch.cuda.is_available():
             has_cuda = True
             cuda_device_name = torch.cuda.get_device_name(0)
@@ -77,9 +137,15 @@ def detect_hardware() -> HardwareProfile:
     except ImportError:
         pass
 
-    # Recommend quantization and backend
+    is_container, cloud_platform = _detect_cloud_environment()
+
     recommended_quantization = "4bit"
     recommended_backend = "ollama"
+
+    has_cloud_key = any(
+        os.getenv(k)
+        for k in ("ONYX_CLOUD_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY")
+    )
 
     if has_cuda and cuda_vram_gb and cuda_vram_gb >= 16:
         recommended_quantization = "8bit"
@@ -87,8 +153,10 @@ def detect_hardware() -> HardwareProfile:
     elif has_cuda or has_mps:
         recommended_quantization = "4bit"
         recommended_backend = "ollama"
+    elif has_cloud_key or cloud_platform:
+        recommended_quantization = "cloud-api"
+        recommended_backend = "cloud"
     else:
-        # CPU only
         recommended_quantization = "4bit"
         recommended_backend = "llamacpp"
 
@@ -106,4 +174,7 @@ def detect_hardware() -> HardwareProfile:
         cuda_vram_gb=cuda_vram_gb,
         recommended_quantization=recommended_quantization,
         recommended_backend=recommended_backend,
+        is_container=is_container,
+        cloud_platform=cloud_platform,
+        python_version=sys.version.split()[0],
     )

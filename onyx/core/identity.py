@@ -9,7 +9,7 @@ class IdentityEngine:
     """Maintains consistent ONYX identity regardless of execution environment."""
 
     system_name: str = "ONYX"
-    version: str = "0.2.0"
+    version: str = "0.3.0"
     role: str = "Autonomous Personal AI Intelligence System"
     owner: str = "ISIRA Automations"
     built_by: str = "ISIRA Automations"

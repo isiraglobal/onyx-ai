@@ -4,7 +4,7 @@ import asyncio
 from pathlib import Path
 import time
 from typing import Dict, List, Optional, Any
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Depends, Header
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Depends, Header, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from contextlib import asynccontextmanager
 
 from onyx.config import OnyxConfig, load_config
+from onyx.core.daemon import OnyxDaemon
 from onyx.core.orchestrator import OnyxCore
 from onyx.channels.gateway import ChannelManager
 from onyx.models.detector import detect_hardware
@@ -36,19 +37,29 @@ def create_app(core: Optional[OnyxCore] = None, config: Optional[OnyxConfig] = N
     app_core = core or OnyxCore(config=cfg)
 
     channel_manager = ChannelManager(config=cfg.channels, handler=app_core.process_message)
+    daemon = OnyxDaemon(
+        core=app_core,
+        channel_manager=channel_manager,
+        scheduler_poll_seconds=cfg.daemon.scheduler_poll_seconds,
+        health_check_seconds=cfg.daemon.health_check_seconds,
+        memory_cleanup_minutes=cfg.daemon.memory_cleanup_minutes,
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         await app_core.initialize()
         await channel_manager.start_all()
+        if cfg.daemon.enabled:
+            await daemon.start()
         try:
             yield
         finally:
+            await daemon.stop()
             await channel_manager.stop_all()
 
     app = FastAPI(
         title="ONYX Intelligence Platform",
-        version="0.2.0",
+        version="0.3.0",
         description="Portable, Self-Improving Personal AI Gateway",
         lifespan=lifespan,
     )
@@ -65,6 +76,8 @@ def create_app(core: Optional[OnyxCore] = None, config: Optional[OnyxConfig] = N
     app.state.core = app_core
     app.state.config = cfg
     app.state.channels = channel_manager
+    app.state.daemon = daemon
+    app.state.started_at = time.time()
 
     # Authentication dependency
     async def check_auth(authorization: Optional[str] = Header(None)):
@@ -150,6 +163,39 @@ def create_app(core: Optional[OnyxCore] = None, config: Optional[OnyxConfig] = N
         message: str
         notify: bool = False
 
+    class ModelSelectRequest(BaseModel):
+        backend: str
+        model_name: Optional[str] = None
+
+    class ScheduleJobRequest(BaseModel):
+        job_id: str
+        description: str = ""
+        prompt: str = ""
+        interval_seconds: int = 3600
+        notify: bool = False
+
+    class ToolExecuteRequest(BaseModel):
+        tool_name: str
+        arguments: Dict[str, Any] = {}
+
+    # --- Cloud Liveness / Readiness Probes ---
+
+    @app.get("/health")
+    @app.get("/healthz")
+    async def liveness_probe():
+        return {"status": "ok", "service": "onyx", "version": "0.3.0"}
+
+    @app.get("/readyz")
+    async def readiness_probe():
+        if not app_core.is_initialized:
+            raise HTTPException(status_code=503, detail="ONYX core initializing")
+        return {
+            "status": "ready",
+            "active_model": app_core.model_registry.active_adapter_name,
+            "memory_backend": cfg.memory.backend,
+            "daemon_running": daemon._running,
+        }
+
     # --- REST Endpoints ---
 
     @app.get("/api/v1/system/health")
@@ -160,12 +206,20 @@ def create_app(core: Optional[OnyxCore] = None, config: Optional[OnyxConfig] = N
         return {
             "status": "healthy",
             "system_name": cfg.identity.role,
-            "version": "0.2.0",
+            "version": "0.3.0",
             "active_model": active_model,
+            "memory_backend": cfg.memory.backend,
             "memory_records_count": records_count,
+            "allow_network": cfg.execution.allow_network,
+            "daemon": daemon.status(),
+            "channels": channel_manager.status(),
             "hardware": hw.to_dict(),
-            "uptime_seconds": time.time(),
+            "uptime_seconds": round(time.time() - app.state.started_at, 2),
         }
+
+    @app.get("/api/v1/system/daemon")
+    async def get_daemon_status():
+        return daemon.status()
 
     @app.post("/api/v1/chat", dependencies=[Depends(check_auth)])
     async def post_chat(req: ChatRequest):
@@ -189,6 +243,22 @@ def create_app(core: Optional[OnyxCore] = None, config: Optional[OnyxConfig] = N
             "active": app_core.model_registry.active_adapter_name,
             "models": app_core.model_registry.list_models(),
             "hardware": detect_hardware().to_dict(),
+        }
+
+    @app.post("/api/v1/models/select", dependencies=[Depends(check_auth)])
+    async def select_model(req: ModelSelectRequest):
+        try:
+            adapter = await app_core.model_registry.switch_model(req.backend, model_name=req.model_name)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        if app_core.agent_pool:
+            app_core.agent_pool.model = adapter
+            for agent in app_core.agent_pool.agents.values():
+                agent.model = adapter
+        return {
+            "status": "switched",
+            "active": app_core.model_registry.active_adapter_name,
+            "model_name": adapter.model_name,
         }
 
     @app.post("/api/v1/models/benchmark")
@@ -412,10 +482,60 @@ def create_app(core: Optional[OnyxCore] = None, config: Optional[OnyxConfig] = N
             notify=req.notify,
         )
 
+    # --- 24/7 Scheduler & Direct Tool Endpoints ---
+
+    @app.get("/api/v1/scheduler/jobs", dependencies=[Depends(check_auth)])
+    async def list_scheduled_jobs():
+        return {"jobs": app_core.scheduler.list_jobs(), "daemon": daemon.status()}
+
+    @app.post("/api/v1/scheduler/jobs", dependencies=[Depends(check_auth)])
+    async def create_scheduled_job(req: ScheduleJobRequest):
+        res = await app_core.scheduler.execute(
+            action="schedule",
+            job_id=req.job_id,
+            description=req.description or req.prompt,
+            prompt=req.prompt or req.description,
+            interval_seconds=req.interval_seconds,
+            notify=req.notify,
+        )
+        if not res.success:
+            raise HTTPException(status_code=400, detail=res.error)
+        return {"status": "scheduled", "job": res.data}
+
+    @app.delete("/api/v1/scheduler/jobs/{job_id}", dependencies=[Depends(check_auth)])
+    async def delete_scheduled_job(job_id: str):
+        res = await app_core.scheduler.execute(action="cancel", job_id=job_id)
+        if not res.success:
+            raise HTTPException(status_code=404, detail=res.error)
+        return {"status": "cancelled", "job_id": job_id}
+
+    @app.post("/api/v1/scheduler/jobs/{job_id}/run", dependencies=[Depends(check_auth)])
+    async def run_scheduled_job_now(job_id: str):
+        job = app_core.scheduler.jobs.get(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail=f"Job not found: {job_id}")
+        return await daemon.run_job_now(job)
+
+    @app.post("/api/v1/tools/execute", dependencies=[Depends(check_auth)])
+    async def execute_tool_endpoint(req: ToolExecuteRequest):
+        res = await app_core.tools.execute(req.tool_name, req.arguments)
+        return {
+            "success": res.success,
+            "output": res.output,
+            "error": res.error,
+            "data": res.data,
+        }
+
     # --- WebSocket Streaming Endpoint ---
 
     @app.websocket("/ws/chat")
-    async def websocket_chat(websocket: WebSocket):
+    async def websocket_chat(websocket: WebSocket, token: Optional[str] = Query(None)):
+        if cfg.server.require_auth:
+            auth_header = websocket.headers.get("authorization", "")
+            hdr_token = auth_header.replace("Bearer ", "") if auth_header else None
+            if not verify_auth_token(token or hdr_token, cfg.server.auth_token):
+                await websocket.close(code=1008)
+                return
         await websocket.accept()
         try:
             while True:

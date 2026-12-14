@@ -1,6 +1,6 @@
 system:
   name: "ONYX"
-  version: "0.2.0"
+  version: "0.3.0"
   identity:
     role: "Autonomous Personal AI Intelligence System"
     owner: "ISIRA Automations"
@@ -29,10 +29,15 @@ memory:
   obsidian_vault_path: "data/obsidian_vault"
 
 models:
-  default_backend: "auto" # auto | lmstudio | ollama | llamacpp | transformers | mock
+  default_backend: "auto" # auto | lmstudio | ollama | vllm | openrouter | cloud | anthropic | gemini | llamacpp | transformers | mock
   fallback_order:
     - "lmstudio"
     - "ollama"
+    - "vllm"
+    - "openrouter"
+    - "cloud"
+    - "anthropic"
+    - "gemini"
     - "llamacpp"
     - "transformers"
     - "mock"
@@ -43,10 +48,23 @@ models:
     base_url: "http://localhost:11434"
     default_model: "dolphin-llama3:latest"
     timeout_seconds: 300
+  vllm:
+    base_url: "http://localhost:8000/v1"
+    default_model: "default"
+  cloud:
+    base_url: "https://api.openai.com/v1"
+    model: "gpt-4o-mini"
+  openrouter:
+    model: "openai/gpt-4o-mini"
+  anthropic:
+    model: "claude-3-5-sonnet-latest"
+  gemini:
+    model: "gemini-2.5-flash"
   transformers:
     device: "auto" # auto | mps | cuda | cpu
     quantization: "4bit"
   context_window: 8000
+  max_output_tokens: 1024
   temperature: 0.0
   top_p: 0.1
   repeat_penalty: 1.05
@@ -102,3 +120,10 @@ channels:
   webhook:
     enabled: true
     outbound_url: ""
+
+daemon:
+  enabled: true
+  scheduler_poll_seconds: 15
+  health_check_seconds: 60
+  memory_cleanup_minutes: 60
+  jobs_file: "data/scheduler/jobs.json"

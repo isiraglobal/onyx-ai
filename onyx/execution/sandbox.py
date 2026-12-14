@@ -50,8 +50,8 @@ class WorkspaceSandbox:
         else:
             resolved = p.resolve()
 
-        # Enforce workspace root boundary
-        if not str(resolved).startswith(str(self.root)):
+        # Enforce workspace root boundary (cross-platform, prefix-collision safe)
+        if not resolved.is_relative_to(self.root):
             raise PermissionError(f"Path traversal detected: {relative_or_absolute} outside workspace {self.root}")
 
         return resolved

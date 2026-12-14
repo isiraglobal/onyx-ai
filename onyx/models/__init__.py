@@ -2,6 +2,7 @@
 
 from onyx.models.base import ModelAdapter, ModelCapabilities, ModelResponse, GenerationChunk
 from onyx.models.detector import detect_hardware, HardwareProfile
+from onyx.models.catalog import ModelOption, list_models, get_model, recommend_models
 from onyx.models.mock import MockModelAdapter
 from onyx.models.ollama import OllamaModelAdapter
 from onyx.models.llamacpp import LlamaCppModelAdapter
@@ -17,6 +18,10 @@ __all__ = [
     "GenerationChunk",
     "detect_hardware",
     "HardwareProfile",
+    "ModelOption",
+    "list_models",
+    "get_model",
+    "recommend_models",
     "MockModelAdapter",
     "OllamaModelAdapter",
     "LlamaCppModelAdapter",

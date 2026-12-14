@@ -47,6 +47,34 @@ ONYX ships with the **Apex-1 (3B)** runtime configuration:
 
 ---
 
+## 📦 Pick Your Model Size
+
+A single `onyx-ai` install ships every size option — from a 0.4 GB nano model up
+to a 9 GB 14B model — each with its exact requirements. Compare, download, and
+activate whichever fits your machine:
+
+| ID | Tier | Params | Download | RAM | VRAM | Train RAM |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| `apex-nano` | Nano | 0.49B | 0.4 GB | 2 GB | not required | 6 GB |
+| `apex-light` | Light | 1.54B | 1.0 GB | 4 GB | not required | 8 GB |
+| `apex-core` | Core | 3.09B | 1.9 GB | 8 GB | 4 GB | 12 GB |
+| `apex-core-llama` | Core | 3.21B | 2.0 GB | 8 GB | 4 GB | 12 GB |
+| `apex-pro` | Pro | 7.62B | 4.7 GB | 12 GB | 6 GB | 16 GB |
+| `apex-max` | Max | 14.77B | 9.0 GB | 24 GB | 12 GB | 32 GB |
+
+```bash
+onyx models list                 # all sizes + whether they fit this host
+onyx models recommend            # pick for your detected RAM/VRAM/disk
+onyx models download apex-light  # Ollama pull (or --backend hf)
+onyx models use apex-light       # activate the choice
+onyx train --model apex-light --minutes 12   # quick LoRA on repo data
+```
+
+Full requirements, license notes, and per-tier training defaults live in
+[docs/MODELS.md](docs/MODELS.md).
+
+---
+
 ## 🚀 Quickstart
 
 ### 1. Installation
@@ -154,6 +182,15 @@ onyx agent run "Summarize recent codebase changes and prepare release notes"
 
 # Benchmark model latency and tool-calling accuracy
 onyx benchmark --model default
+
+# Pick, download, and activate a model size
+onyx models list
+onyx models recommend
+onyx models download apex-light
+onyx models use apex-light
+
+# Fine-tune the selected model on local data within a time budget
+onyx train --model apex-light --minutes 12
 ```
 
 ---

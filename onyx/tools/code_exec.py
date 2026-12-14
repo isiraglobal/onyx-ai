@@ -1,5 +1,7 @@
 """Isolated Python code execution tool."""
 
+import os
+import shlex
 import sys
 from typing import Optional
 from onyx.tools.base import Tool, ToolResult
@@ -31,11 +33,11 @@ class PythonExecTool(Tool):
         **kwargs,
     ) -> ToolResult:
         try:
-            # Write script to temporary workspace file
             script_file = "exec_script.py"
             self.sandbox.write_file(script_file, code)
 
-            cmd = f"{sys.executable} {script_file}"
+            py_exe = f'"{sys.executable}"' if os.name == "nt" else shlex.quote(sys.executable)
+            cmd = f"{py_exe} {script_file}"
             res = await self.sandbox.execute_command(cmd, timeout=timeout_seconds, approved=approved)
 
             if res.success:

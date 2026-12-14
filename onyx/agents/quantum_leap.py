@@ -122,6 +122,8 @@ class QuantumLeapAgent(BaseAgent):
         "qla_execution",
         "web_search",
         "web_page_read",
+        "http_request",
+        "web_download",
         "document_extract",
         "file_read",
     ]

@@ -1,4 +1,4 @@
-"""Discord, Telegram, and generic webhook gateways for remote VPS communication."""
+"""Discord, Telegram, and generic webhook gateways for 24/7 remote cloud/VPS communication."""
 
 import asyncio
 import json
@@ -51,7 +51,7 @@ class DiscordWebhookNotifier:
 
 
 class DiscordBotClient:
-    """Lightweight Discord Gateway v10 WebSocket + REST bot client."""
+    """Resilient 24/7 Discord Gateway v10 WebSocket + REST bot client."""
 
     REST_BASE = "https://discord.com/api/v10"
     GATEWAY_URL = "wss://gateway.discord.gg/?v=10&encoding=json"
@@ -74,6 +74,11 @@ class DiscordBotClient:
         self.bot_user_id: Optional[str] = None
         self._running = False
         self._seq: Optional[int] = None
+        self.connected = False
+        self.reconnect_count = 0
+        self.messages_processed = 0
+        self.last_error: Optional[str] = None
+        self._inflight: set[asyncio.Task] = set()
 
     def extract_prompt(self, payload: Dict[str, Any]) -> Optional[str]:
         """Return cleaned prompt if the Discord message is authorized and addressed to ONYX."""
@@ -120,6 +125,18 @@ class DiscordBotClient:
                     json={"content": chunk},
                 )
 
+    async def _handle_message_async(self, channel_id: str, prompt: str) -> None:
+        try:
+            reply = await self.handler(prompt)
+            self.messages_processed += 1
+        except Exception as exc:
+            reply = f"ERROR: {exc}"
+            self.last_error = str(exc)
+        try:
+            await self.send_channel_message(channel_id, reply)
+        except Exception as exc:
+            self.last_error = str(exc)
+
     async def _heartbeat_loop(self, ws: Any, interval_sec: float) -> None:
         while self._running:
             await asyncio.sleep(interval_sec)
@@ -129,6 +146,7 @@ class DiscordBotClient:
         import websockets
 
         self._running = True
+        backoff = 5
         while self._running:
             hb_task: Optional[asyncio.Task] = None
             try:
@@ -149,6 +167,7 @@ class DiscordBotClient:
                             }
                         )
                     )
+                    backoff = 5
 
                     async for raw in ws:
                         if not self._running:
@@ -158,29 +177,35 @@ class DiscordBotClient:
                             self._seq = event["s"]
                         if event.get("t") == "READY":
                             self.bot_user_id = str(event["d"]["user"]["id"])
+                            self.connected = True
                         elif event.get("t") == "MESSAGE_CREATE":
                             prompt = self.extract_prompt(event["d"])
                             if prompt:
                                 channel_id = str(event["d"]["channel_id"])
-                                try:
-                                    reply = await self.handler(prompt)
-                                except Exception as exc:
-                                    reply = f"ERROR: {exc}"
-                                await self.send_channel_message(channel_id, reply)
+                                t = asyncio.create_task(self._handle_message_async(channel_id, prompt))
+                                self._inflight.add(t)
+                                t.add_done_callback(self._inflight.discard)
             except asyncio.CancelledError:
                 break
-            except Exception:
-                await asyncio.sleep(5)
+            except Exception as exc:
+                self.connected = False
+                self.reconnect_count += 1
+                self.last_error = str(exc)
+                await asyncio.sleep(backoff)
+                backoff = min(60, backoff * 2)
             finally:
+                self.connected = False
                 if hb_task:
                     hb_task.cancel()
 
     def stop(self) -> None:
         self._running = False
+        for t in list(self._inflight):
+            t.cancel()
 
 
 class TelegramBotClient:
-    """Lightweight Telegram Bot API long-polling client."""
+    """Resilient 24/7 Telegram Bot API long-polling client."""
 
     def __init__(
         self,
@@ -194,6 +219,11 @@ class TelegramBotClient:
         self.api_base = f"https://api.telegram.org/bot{bot_token}"
         self._running = False
         self._offset = 0
+        self.connected = False
+        self.reconnect_count = 0
+        self.messages_processed = 0
+        self.last_error: Optional[str] = None
+        self._inflight: set[asyncio.Task] = set()
 
     async def send_message(self, chat_id: str, text: str) -> None:
         async with httpx.AsyncClient(timeout=15.0) as client:
@@ -203,8 +233,21 @@ class TelegramBotClient:
                     json={"chat_id": chat_id, "text": chunk},
                 )
 
+    async def _handle_message_async(self, chat_id: str, text: str) -> None:
+        try:
+            reply = await self.handler(text)
+            self.messages_processed += 1
+        except Exception as exc:
+            reply = f"ERROR: {exc}"
+            self.last_error = str(exc)
+        try:
+            await self.send_message(chat_id, reply)
+        except Exception as exc:
+            self.last_error = str(exc)
+
     async def run(self) -> None:
         self._running = True
+        backoff = 5
         async with httpx.AsyncClient(timeout=35.0) as client:
             while self._running:
                 try:
@@ -213,8 +256,13 @@ class TelegramBotClient:
                         params={"offset": self._offset, "timeout": 25},
                     )
                     if res.status_code != 200:
-                        await asyncio.sleep(5)
+                        self.connected = False
+                        self.last_error = f"HTTP {res.status_code}"
+                        await asyncio.sleep(backoff)
+                        backoff = min(60, backoff * 2)
                         continue
+                    self.connected = True
+                    backoff = 5
                     for update in res.json().get("result", []):
                         self._offset = max(self._offset, update["update_id"] + 1)
                         msg = update.get("message") or {}
@@ -224,22 +272,27 @@ class TelegramBotClient:
                             continue
                         if self.allowed_chat_ids and chat_id not in self.allowed_chat_ids:
                             continue
-                        try:
-                            reply = await self.handler(text)
-                        except Exception as exc:
-                            reply = f"ERROR: {exc}"
-                        await self.send_message(chat_id, reply)
+                        t = asyncio.create_task(self._handle_message_async(chat_id, text))
+                        self._inflight.add(t)
+                        t.add_done_callback(self._inflight.discard)
                 except asyncio.CancelledError:
                     break
-                except Exception:
-                    await asyncio.sleep(5)
+                except Exception as exc:
+                    self.connected = False
+                    self.reconnect_count += 1
+                    self.last_error = str(exc)
+                    await asyncio.sleep(backoff)
+                    backoff = min(60, backoff * 2)
 
     def stop(self) -> None:
         self._running = False
+        self.connected = False
+        for t in list(self._inflight):
+            t.cancel()
 
 
 class ChannelManager:
-    """Coordinates all configured VPS communication channels for ONYX."""
+    """Coordinates all configured 24/7 cloud/VPS communication channels for ONYX."""
 
     def __init__(self, config: ChannelsConfig, handler: MessageHandler):
         self.config = config
@@ -294,7 +347,7 @@ class ChannelManager:
             async with httpx.AsyncClient(timeout=15.0) as client:
                 res = await client.post(
                     self.config.outbound_webhook_url,
-                    json={"source": "onyx", "message": message},
+                    json={"source": "onyx", "message": message, "text": message},
                 )
                 results["outbound_webhook"] = res.status_code < 400
         return results
@@ -306,18 +359,26 @@ class ChannelManager:
         return {"source": source, "sender": sender, "response": reply, "notified": notified}
 
     def status(self) -> Dict[str, Any]:
-        """Report channel configuration and active listener state."""
+        """Report channel configuration and active 24/7 listener telemetry."""
         return {
             "discord_bot": {
                 "enabled": self.config.discord_enabled,
                 "configured": bool(self.config.discord_bot_token),
                 "running": self.discord_bot is not None,
+                "connected": self.discord_bot.connected if self.discord_bot else False,
+                "reconnect_count": self.discord_bot.reconnect_count if self.discord_bot else 0,
+                "messages_processed": self.discord_bot.messages_processed if self.discord_bot else 0,
+                "last_error": self.discord_bot.last_error if self.discord_bot else None,
             },
             "discord_webhook": {"configured": bool(self.config.discord_webhook_url)},
             "telegram_bot": {
                 "enabled": self.config.telegram_enabled,
                 "configured": bool(self.config.telegram_bot_token),
                 "running": self.telegram_bot is not None,
+                "connected": self.telegram_bot.connected if self.telegram_bot else False,
+                "reconnect_count": self.telegram_bot.reconnect_count if self.telegram_bot else 0,
+                "messages_processed": self.telegram_bot.messages_processed if self.telegram_bot else 0,
+                "last_error": self.telegram_bot.last_error if self.telegram_bot else None,
             },
             "webhook": {
                 "enabled": self.config.webhook_enabled,

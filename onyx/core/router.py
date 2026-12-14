@@ -38,12 +38,13 @@ class TaskRouter:
                 rationale="Direct Quantum Leap Advantage (QLA) deal-making operating system via QuantumLeapAgent.",
             )
 
-        # 1. Research queries & Real-world Knowledge Lookup
-        # Triggers for news, external entity lookups, search requests, or current events
+        # 1. Research queries & Real-world Internet / URL / API Lookup
+        # Triggers for news, external entity lookups, URLs, search requests, or current events
         research_triggers = [
             "research", "investigate", "look up", "documentation for", "articles on", "search",
             "search web", "search online", "latest news", "recent news", "news about", "what is",
-            "who is", "tell me about", "browse", "find out", "google"
+            "who is", "tell me about", "browse", "find out", "google",
+            "http://", "https://", "fetch ", "scrape ", "call api", "web page", "website", "download from"
         ]
         if any(w in p_lower for w in research_triggers):
             # If asking about known local memory/books/network, keep direct unless explicitly asking to search or for unknown entities

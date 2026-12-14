@@ -1,6 +1,6 @@
 # ONYX Model Sizes
 
-One `onyx-ai` install ships **five downloadable size tiers** plus a Llama 3.2
+One `onyx-ai` install ships **six downloadable size tiers** plus a Llama 3.2
 alternative. Pick the one that matches your machine — the catalog, its hardware
 requirements, and tier-specific training defaults are bundled inside the
 package (`onyx/models/model_catalog.json`), so `onyx models` works offline on
@@ -10,6 +10,8 @@ every install.
 
 | ID | Tier | Base model | Params | Download | Inference RAM | VRAM | Free disk | Train RAM | Speed |
 | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| `apex-pico` | Pico | SmolLM2-135M-Instruct | 0.13B | 0.1 GB | 1 GB | not required | 1 GB | 3 GB | instant |
+| `apex-pico-plus` | Pico | SmolLM2-360M-Instruct | 0.36B | 0.27 GB | 1.5 GB | not required | 1.5 GB | 4 GB | instant |
 | `apex-nano` | Nano | Qwen2.5-0.5B-Instruct | 0.49B | 0.4 GB | 2 GB | not required | 2 GB | 6 GB | very fast |
 | `apex-light` | Light | Qwen2.5-1.5B-Instruct | 1.54B | 1.0 GB | 4 GB | not required | 3 GB | 8 GB | fast |
 | `apex-core` | Core | Qwen2.5-3B-Instruct | 3.09B | 1.9 GB | 8 GB | 4 GB | 4 GB | 12 GB | balanced |
@@ -17,6 +19,8 @@ every install.
 | `apex-pro` | Pro | Qwen2.5-7B-Instruct | 7.62B | 4.7 GB | 12 GB | 6 GB | 6 GB | 16 GB | moderate |
 | `apex-max` | Max | Qwen2.5-14B-Instruct | 14.77B | 9.0 GB | 24 GB | 12 GB | 12 GB | 32 GB | slow |
 
+- **Pico** is the smallest working option: 100–270 MB, 1–1.5 GB RAM, CPU only.
+  Use it when nothing else fits or as an offline router/fallback.
 - **Nano** runs on CPU-only VPS nodes and 2 GB RAM laptops.
 - **Light** is the sweet spot for 4–8 GB laptops and Apple Silicon fine-tuning.
 - **Core** is the recommended default and matches the Apex-1 3B release.
@@ -29,9 +33,9 @@ every install.
 - Download sizes are summed from the official Ollama Q4_K_M manifests.
 - RAM/VRAM/disk figures are conservative estimates that include KV-cache and
   runtime overhead. Training figures assume LoRA/QLoRA on the quantized base.
-- Licenses: Qwen2.5 0.5B/1.5B/7B/14B are Apache-2.0. Qwen2.5 **3B is
-  `qwen-research`** (review before commercial use). Llama 3.2 is `llama3.2`
-  and gated on HuggingFace — the Ollama tag pulls without a token.
+- Licenses: SmolLM2 (Pico tier) and Qwen2.5 0.5B/1.5B/7B/14B are Apache-2.0.
+  Qwen2.5 **3B is `qwen-research`** (review before commercial use). Llama 3.2
+  is `llama3.2` and gated on HuggingFace — the Ollama tag pulls without a token.
 
 ## Commands
 
@@ -100,6 +104,8 @@ dependencies are missing, or when `--dry-run` is used, the command reports
 
 | Model | Epochs | Batch | Sequence len | LoRA r | Max steps | Budget |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `apex-pico` | 3 | 2 | 768 | 8 | 80 | 5 min |
+| `apex-pico-plus` | 3 | 2 | 768 | 8 | 70 | 7 min |
 | `apex-nano` | 3 | 2 | 768 | 8 | 60 | 8 min |
 | `apex-light` | 3 | 1 | 768 | 8 | 60 | 12 min |
 | `apex-core` / `apex-core-llama` | 2 | 1 | 512 | 8 | 50 | 15 min |

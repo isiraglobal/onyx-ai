@@ -56,10 +56,25 @@ def test_get_model_by_id_tag_repo_and_tier():
     assert get_model("apex-nano").params_b < 1.0
     assert get_model("qwen2.5:7b-instruct-q4_K_M").id == "apex-pro"
     assert get_model("Qwen/Qwen2.5-14B-Instruct").id == "apex-max"
+    assert get_model("smollm2:135m-instruct-q4_K_M").id == "apex-pico"
     assert get_model("core").tier == "core"
 
     with pytest.raises(KeyError):
         get_model("does-not-exist")
+
+
+def test_pico_models_are_smallest_working_options():
+    models = {m.id: m for m in list_models()}
+    pico = models["apex-pico"]
+    pico_plus = models["apex-pico-plus"]
+    nano = models["apex-nano"]
+
+    assert pico.params_b < pico_plus.params_b < nano.params_b
+    assert pico.download_gb < pico_plus.download_gb < nano.download_gb
+    assert pico.ram_gb <= 1.0 and pico.train_ram_gb <= 3.0
+    assert pico.tier == "pico"
+    assert all(m.tier == "pico" for m in list_models(tier="pico"))
+    assert len(list_models(tier="pico")) == 2
 
 
 def test_evaluate_fit_respects_ram_and_disk():
@@ -75,10 +90,19 @@ def test_evaluate_fit_respects_ram_and_disk():
 
 
 def test_recommend_returns_smallest_when_below_minimum():
-    results = recommend_models(hw=_hw(ram_gb=1, disk_free_gb=1), limit=1)
+    results = recommend_models(hw=_hw(ram_gb=0.5, disk_free_gb=0.5), limit=1)
     assert len(results) == 1
     assert results[0]["verdict"] == "below_minimum"
-    assert results[0]["model"]["id"] == "apex-nano"
+    assert results[0]["model"]["id"] == "apex-pico"
+
+
+def test_recommend_on_tiny_host_picks_pico_but_prefers_nano_when_it_fits():
+    tiny = recommend_models(hw=_hw(ram_gb=1.2, disk_free_gb=10), limit=2)
+    assert tiny[0]["model"]["id"] in {"apex-pico", "apex-pico-plus"}
+    assert tiny[0]["verdict"] == "recommended"
+
+    modest = recommend_models(hw=_hw(ram_gb=3, disk_free_gb=20), limit=2)
+    assert modest[0]["model"]["id"] == "apex-nano"
 
 
 def test_recommend_prefers_largest_fitting_model():

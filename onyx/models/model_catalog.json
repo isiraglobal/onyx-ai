@@ -5,6 +5,12 @@
   "notes": "Weight/download sizes are read from the official Ollama manifests (Q4_K_M) and parameter counts from HuggingFace model metadata. RAM/VRAM/disk figures are conservative estimates that include KV-cache and runtime overhead; leave headroom on machines also running other apps. Training figures assume LoRA/QLoRA on top of the quantized base model.",
   "tiers": [
     {
+      "id": "pico",
+      "label": "Pico",
+      "summary": "Tiny footprint for 1 GB RAM boxes, CI runners, and offline fallbacks.",
+      "target_hardware": "1-2 GB RAM, CPU only"
+    },
+    {
       "id": "nano",
       "label": "Nano",
       "summary": "Runs anywhere, even CPU-only laptops and cheap VPS nodes.",
@@ -36,6 +42,68 @@
     }
   ],
   "models": [
+    {
+      "id": "apex-pico",
+      "name": "ONYX Apex Pico",
+      "tier": "pico",
+      "family": "SmolLM2",
+      "params_b": 0.13,
+      "license": "apache-2.0",
+      "gated": false,
+      "context_window": 8192,
+      "ollama_tag": "smollm2:135m-instruct-q4_K_M",
+      "hf_repo": "HuggingFaceTB/SmolLM2-135M-Instruct",
+      "download_gb": 0.1,
+      "disk_gb": 1.0,
+      "ram_gb": 1.0,
+      "vram_gb": 0.0,
+      "train_ram_gb": 3.0,
+      "train_vram_gb": 0.0,
+      "speed_class": "instant",
+      "quality": 1,
+      "best_for": ["1 GB RAM VPS nodes", "CI smoke tests", "routing and tagging"],
+      "notes": "Absolute minimum footprint (~100 MB). Very limited reasoning - use as an offline fallback or router, not for complex generation.",
+      "quick_train": {
+        "epochs": 3,
+        "batch_size": 2,
+        "max_seq_len": 768,
+        "lora_r": 8,
+        "lora_alpha": 16,
+        "max_steps": 80,
+        "minutes": 5
+      }
+    },
+    {
+      "id": "apex-pico-plus",
+      "name": "ONYX Apex Pico+",
+      "tier": "pico",
+      "family": "SmolLM2",
+      "params_b": 0.36,
+      "license": "apache-2.0",
+      "gated": false,
+      "context_window": 8192,
+      "ollama_tag": "smollm2:360m-instruct-q4_K_M",
+      "hf_repo": "HuggingFaceTB/SmolLM2-360M-Instruct",
+      "download_gb": 0.27,
+      "disk_gb": 1.5,
+      "ram_gb": 1.5,
+      "vram_gb": 0.0,
+      "train_ram_gb": 4.0,
+      "train_vram_gb": 0.0,
+      "speed_class": "instant",
+      "quality": 1,
+      "best_for": ["2 GB RAM laptops", "quick classification", "edge/embedded devices"],
+      "notes": "Noticeably more coherent than 135M while staying under 300 MB. Still below Nano (Qwen2.5-0.5B) quality.",
+      "quick_train": {
+        "epochs": 3,
+        "batch_size": 2,
+        "max_seq_len": 768,
+        "lora_r": 8,
+        "lora_alpha": 16,
+        "max_steps": 70,
+        "minutes": 7
+      }
+    },
     {
       "id": "apex-nano",
       "name": "ONYX Apex Nano",

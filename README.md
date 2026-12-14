@@ -49,12 +49,14 @@ ONYX ships with the **Apex-1 (3B)** runtime configuration:
 
 ## 📦 Pick Your Model Size
 
-A single `onyx-ai` install ships every size option — from a 0.4 GB nano model up
+A single `onyx-ai` install ships every size option — from a 100 MB pico model up
 to a 9 GB 14B model — each with its exact requirements. Compare, download, and
 activate whichever fits your machine:
 
 | ID | Tier | Params | Download | RAM | VRAM | Train RAM |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| `apex-pico` | Pico | 0.13B | 0.1 GB | 1 GB | not required | 3 GB |
+| `apex-pico-plus` | Pico | 0.36B | 0.27 GB | 1.5 GB | not required | 4 GB |
 | `apex-nano` | Nano | 0.49B | 0.4 GB | 2 GB | not required | 6 GB |
 | `apex-light` | Light | 1.54B | 1.0 GB | 4 GB | not required | 8 GB |
 | `apex-core` | Core | 3.09B | 1.9 GB | 8 GB | 4 GB | 12 GB |
